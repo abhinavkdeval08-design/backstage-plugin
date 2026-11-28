@@ -1,6 +1,6 @@
 # backstage-plugin
 
-A Backstage plugin for Runtime Conditions Profiles.
+A [Backstage](https://backstage.io/) plugin for Runtime Conditions Profiles.
 
 A `RuntimeConditionsProfile` is a portable, machine-readable list of what one workload needs at runtime. This plugin adds a **Runtime Conditions** tab to a Component's page. The tab shows one card per cluster where a matching profile is found, with the profile's workload, extensions, declared conditions, and which resources fulfilled each condition, as reported by platform adapters. Fulfillment is never inferred by this plugin. Only an adapter reports it.
 
