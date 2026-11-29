@@ -55,6 +55,18 @@ Both query params are optional filters. The frontend uses the `profileName` form
 
 The conditions table shows how many distinct environments have reported a fulfillment for a condition, even if multiple adapters posted to the same one. Expanding a row shows every environment, resource, and automation tool involved. A condition with no reported fulfillment shows none. It is never inferred.
 
+## OpenAPI spec
+
+The API is defined in [`backend/src/schema/openapi.yaml`](../backend/src/schema/openapi.yaml). Requests are validated against it, so it's always the source of truth. Each GitHub release includes it as an asset.
+
+After editing the spec, regenerate the typed file and commit both:
+
+```
+npm --prefix backend run openapi:generate
+```
+
+CI fails if `openapi.generated.ts` is out of date.
+
 ## Example adapter
 
 See `runtimeconditions/rc-demos`, path `cilium-policy/adapter`, for a working adapter that reports CiliumNetworkPolicy fulfillments.
