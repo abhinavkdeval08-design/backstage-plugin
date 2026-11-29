@@ -1,33 +1,22 @@
-import express, { Router } from 'express';
-import { FulfillmentRecord } from './types';
+import { ErrorRequestHandler, Router } from 'express';
+import {
+  createValidatedOpenApiRouter,
+  Request as SpecRequestBody,
+} from '@backstage/backend-openapi-utils';
+import { spec } from './schema/openapi.generated';
 
-function isValid(record: Partial<FulfillmentRecord>): record is FulfillmentRecord {
-  return Boolean(
-    record.profileName &&
-      record.condition &&
-      record.environment &&
-      record.resources?.length &&
-      record.resources.every(r => r.kind && r.provider && r.reference),
-  );
-}
+// The fulfillment shape, derived from openapi.yaml so the code can't drift from the spec.
+type Fulfillment = SpecRequestBody<typeof spec, '/fulfillments', 'post'>;
 
 export function createRouter(): Router {
-  const router = Router();
-  router.use(express.json());
+  // Validates every request against openapi.yaml before it reaches a handler.
+  const router = createValidatedOpenApiRouter(spec);
 
-  const fulfillments: FulfillmentRecord[] = [];
+  const fulfillments: Fulfillment[] = [];
 
   router.post('/fulfillments', (req, res) => {
-    const record = req.body as Partial<FulfillmentRecord>;
-    if (!isValid(record)) {
-      res.status(400).json({
-        error:
-          'profileName, condition, environment, and a non-empty resources array (each with kind/provider/reference) are required',
-      });
-      return;
-    }
-    fulfillments.push(record);
-    res.status(201).json(record);
+    fulfillments.push(req.body);
+    res.status(201).json(req.body);
   });
 
   router.get('/fulfillments', (req, res) => {
@@ -40,6 +29,16 @@ export function createRouter(): Router {
       ),
     );
   });
+
+  // Return spec validation failures as 400 { error }, matching the documented Error schema.
+  const handleErrors: ErrorRequestHandler = (err, _req, res, next) => {
+    if (err?.name === 'InputError') {
+      res.status(400).json({ error: err.message });
+      return;
+    }
+    next(err);
+  };
+  router.use(handleErrors);
 
   return router;
 }
