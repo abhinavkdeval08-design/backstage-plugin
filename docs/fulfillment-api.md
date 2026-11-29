@@ -57,15 +57,13 @@ The conditions table shows how many distinct environments have reported a fulfil
 
 ## OpenAPI spec
 
-The API is defined in [`backend/src/schema/openapi.yaml`](../backend/src/schema/openapi.yaml). Requests are validated against it, so it's always the source of truth. Each GitHub release includes it as an asset.
-
-After editing the spec, regenerate the typed file and commit both:
+The spec is generated from the routes registered on the backend router, so it always matches the code. Each GitHub release includes it as `openapi.yaml`. To build it locally:
 
 ```
 npm --prefix backend run openapi:generate
 ```
 
-CI fails if `openapi.generated.ts` is out of date.
+This writes `backend/dist/openapi.yaml`. New routes must wrap their handler with `validated()` and describe their shapes in `backend/src/types.ts`, or generation fails.
 
 ## Example adapter
 

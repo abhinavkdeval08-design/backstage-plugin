@@ -62,7 +62,7 @@ Open any Component with a `backstage.io/source-location` annotation. A "Runtime 
 - [Usage: critical-path workflows](docs/usage.md)
 - [Architecture and API reference](docs/architecture.md)
 - [Fulfillment API for adapters](docs/fulfillment-api.md)
-- [OpenAPI spec](backend/src/schema/openapi.yaml): also attached to every GitHub release
+- [OpenAPI spec](docs/fulfillment-api.md#openapi-spec): generated from the backend routes and attached to every GitHub release
 - [Releases](docs/releases.md)
 
 ## Ecosystem

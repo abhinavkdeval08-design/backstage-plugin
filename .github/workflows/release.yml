@@ -27,11 +27,6 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
-      - name: Check the generated OpenAPI file is up to date
-        if: matrix.dir == 'backend'
-        run: |
-          npm run openapi:generate
-          git diff --exit-code src/schema/openapi.generated.ts
 
   release:
     if: github.event_name == 'push'
@@ -74,4 +69,5 @@ jobs:
           done
           git tag "v$version"
           git push origin "v$version"
-          gh release create "v$version" backend/src/schema/openapi.yaml --generate-notes --verify-tag
+          (cd backend && npm ci && npm run openapi:generate -- "$version")
+          gh release create "v$version" backend/dist/openapi.yaml --generate-notes --verify-tag
