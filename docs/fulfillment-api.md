@@ -55,6 +55,16 @@ Both query params are optional filters. The frontend uses the `profileName` form
 
 The conditions table shows how many distinct environments have reported a fulfillment for a condition, even if multiple adapters posted to the same one. Expanding a row shows every environment, resource, and automation tool involved. A condition with no reported fulfillment shows none. It is never inferred.
 
+## OpenAPI spec
+
+The spec is generated from the routes registered on the backend router, so it always matches the code. Each GitHub release includes it as `openapi.yaml`. To build it locally:
+
+```
+npm --prefix backend run openapi:generate
+```
+
+This writes `backend/dist/openapi.yaml`. New routes must wrap their handler with `validated()` and describe their shapes in `backend/src/types.ts`, or generation fails.
+
 ## Example adapter
 
 See `runtimeconditions/rc-demos`, path `cilium-policy/adapter`, for a working adapter that reports CiliumNetworkPolicy fulfillments.

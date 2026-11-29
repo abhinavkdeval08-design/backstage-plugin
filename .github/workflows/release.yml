@@ -69,4 +69,5 @@ jobs:
           done
           git tag "v$version"
           git push origin "v$version"
-          gh release create "v$version" --generate-notes --verify-tag
+          (cd backend && npm ci && npm run openapi:generate -- "$version")
+          gh release create "v$version" backend/dist/openapi.yaml --generate-notes --verify-tag
