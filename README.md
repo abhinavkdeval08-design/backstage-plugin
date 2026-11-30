@@ -78,7 +78,7 @@ Part of the Runtime Conditions org, https://github.com/runtimeconditions:
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md).
+See the [Runtime Conditions organization contributing guidelines](https://github.com/runtimeconditions/.github/blob/main/CONTRIBUTING.md).
 
 ## License
 
