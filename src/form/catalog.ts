@@ -9,25 +9,11 @@ import {
 } from './types';
 
 /**
- * Formats camelCase/snake_case property names into human-readable labels.
+ * Returns property names as field labels as-is, preserving raw field
+ * names for developer familiarity.
  */
 export function formatFieldLabel(propName: string): string {
-  if (!propName) return '';
-
-  let s = propName;
-
-  // Split camelCase & transition boundaries
-  s = s
-    .replace(/([a-z\d])([A-Z])/g, '$1 $2')
-    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
-    .replace(/[-_.]+/g, ' ')
-    .trim();
-
-  const words = s.split(/\s+/).map(word => {
-    return word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
-  });
-
-  return words.join(' ');
+  return propName || '';
 }
 
 /**

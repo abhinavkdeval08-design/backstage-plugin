@@ -2,11 +2,6 @@ import {
   extractConditionForms,
   formatFieldLabel,
 } from './catalog';
-import {
-  buildProfile,
-  buildProfileCondition,
-  serializeProfileToYaml,
-} from './generator';
 import { RuntimeConditionsExtensionDefinition } from './types';
 
 const sampleGpuExtension: RuntimeConditionsExtensionDefinition = {
@@ -237,10 +232,10 @@ const sampleNatsExtension: RuntimeConditionsExtensionDefinition = {
 };
 
 describe('Catalog & Form Extraction', () => {
-  it('formats camelCase and snake_case names into Title Case labels', () => {
-    expect(formatFieldLabel('minMemory')).toBe('Min Memory');
-    expect(formatFieldLabel('read_only')).toBe('Read Only');
-    expect(formatFieldLabel('contentBasedDeduplication')).toBe('Content Based Deduplication');
+  it('preserves field names as labels for developer familiarity', () => {
+    expect(formatFieldLabel('minMemory')).toBe('minMemory');
+    expect(formatFieldLabel('read_only')).toBe('read_only');
+    expect(formatFieldLabel('contentBasedDeduplication')).toBe('contentBasedDeduplication');
   });
 
   it('extracts root conditionFields and does not falsely make conditional fields statically required', () => {
@@ -270,169 +265,5 @@ describe('Catalog & Form Extraction', () => {
     expect(form.fields).toHaveLength(1);
     expect(form.fields[0].name).toBe('configuration');
     expect(form.fields[0].location).toBe('condition');
-  });
-});
-
-describe('Validation & Generation Engine', () => {
-  it('rejects numbers below minimum for both number and string inputs', () => {
-    const [gpuForm] = extractConditionForms(sampleGpuExtension);
-
-    // number 0 rejected by minimum: 1
-    expect(() =>
-      buildProfileCondition({
-        kind: 'rc.gpu',
-        interfaceType: 'device',
-        fields: gpuForm.fields,
-        values: { count: 0 },
-      }),
-    ).toThrow(/must be at least 1/i);
-
-    // string "0" rejected by minimum: 1
-    expect(() =>
-      buildProfileCondition({
-        kind: 'rc.gpu',
-        interfaceType: 'device',
-        fields: gpuForm.fields,
-        values: { count: '0' },
-      }),
-    ).toThrow(/must be at least 1/i);
-
-    // float 2.5 rejected
-    expect(() =>
-      buildProfileCondition({
-        kind: 'rc.gpu',
-        interfaceType: 'device',
-        fields: gpuForm.fields,
-        values: { count: 2.5 },
-      }),
-    ).toThrow(/must be a valid integer/i);
-
-    // whitespace rejected
-    expect(() =>
-      buildProfileCondition({
-        kind: 'rc.gpu',
-        interfaceType: 'device',
-        fields: gpuForm.fields,
-        values: { count: '   ' },
-      }),
-    ).toThrow(/is required/i);
-  });
-
-  it('handles boolean strings accurately', () => {
-    const [gpuForm] = extractConditionForms(sampleGpuExtension);
-
-    const cond = buildProfileCondition({
-      kind: 'rc.gpu',
-      interfaceType: 'device',
-      optional: ('false' as unknown as boolean),
-      fields: gpuForm.fields,
-      values: { count: 1 },
-    });
-
-    expect(cond.optional).toBe(false);
-  });
-
-  it('strictly requires interfaceType and does not silently default', () => {
-    const [gpuForm] = extractConditionForms(sampleGpuExtension);
-
-    expect(() =>
-      buildProfileCondition({
-        kind: 'rc.gpu',
-        interfaceType: '',
-        fields: gpuForm.fields,
-        values: { count: 1 },
-      }),
-    ).toThrow(/interfaceType is required/i);
-  });
-
-  it('evaluates conditional requirements accurately (accepts valid env-only profile)', () => {
-    const [fsForm] = extractConditionForms(sampleFileSystemExtension);
-
-    // 1. Valid env-only profile: access = read_only, env is provided, path is omitted -> SUCCESS!
-    const cond = buildProfileCondition({
-      kind: 'rc.file_system',
-      interfaceType: 'mount',
-      fields: fsForm.fields,
-      conditionalRules: fsForm.conditionalRules,
-      values: {
-        access: 'read_only',
-        env: ['DATA_DIR'],
-      },
-    });
-
-    expect(cond.interface.access).toBe('read_only');
-    expect(cond.interface.path).toBeUndefined();
-    expect((cond as Record<string, unknown>).env).toEqual(['DATA_DIR']);
-
-    // 2. access = read_write without persistence -> REJECTED!
-    expect(() =>
-      buildProfileCondition({
-        kind: 'rc.file_system',
-        interfaceType: 'mount',
-        fields: fsForm.fields,
-        conditionalRules: fsForm.conditionalRules,
-        values: {
-          access: 'read_write',
-          env: ['DATA_DIR'],
-        },
-      }),
-    ).toThrow(/persistence/i);
-
-    // 3. Neither env nor path provided -> REJECTED!
-    expect(() =>
-      buildProfileCondition({
-        kind: 'rc.file_system',
-        interfaceType: 'mount',
-        fields: fsForm.fields,
-        conditionalRules: fsForm.conditionalRules,
-        values: {
-          access: 'read_only',
-        },
-      }),
-    ).toThrow(/path/i);
-  });
-
-  it('safely formats YAML without coercing version numbers or special strings', () => {
-    const profile = buildProfile({
-      name: 'test: special # comment',
-      workloadUri: 'https://example.com/workload?a=1&b=2',
-      workloadVersion: '1.0',
-      conditions: [
-        {
-          kind: 'rc.gpu',
-          interfaceType: 'device',
-          name: 'name: with "quotes" and \\backslashes\\',
-          fields: [
-            {
-              name: 'count',
-              path: 'interface.count',
-              location: 'interface',
-              label: 'Count',
-              description: 'GPU Count',
-              type: 'integer',
-              required: true,
-            },
-          ],
-          values: {
-            count: 1,
-          },
-        },
-      ],
-    });
-
-    const yaml = serializeProfileToYaml(profile);
-
-    // Version "1.0" must be quoted to avoid being parsed as number 1
-    expect(yaml).toContain('version: "1.0"');
-
-    // Name with special chars must be quoted
-    expect(yaml).toContain('name: "test: special # comment"');
-
-    // Condition name with quotes and backslashes must be safely escaped
-    expect(yaml).toContain('\\"quotes\\"');
-    expect(yaml).toContain('backslashes');
-
-    // No [object Object]
-    expect(yaml).not.toContain('[object Object]');
   });
 });

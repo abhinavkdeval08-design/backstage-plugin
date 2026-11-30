@@ -125,21 +125,3 @@ export interface ExtractedConditionForm {
   fields: FormFieldDescriptor[];
   conditionalRules: ConditionalRule[];
 }
-
-export interface ConditionGenerationInput {
-  kind: string;
-  interfaceType: string;
-  extensionId?: string;
-  name?: string;
-  optional?: boolean;
-  fields: FormFieldDescriptor[];
-  conditionalRules?: ConditionalRule[];
-  values: Record<string, unknown>;
-}
-
-export interface GenerateProfileOptions {
-  name?: string;
-  workloadUri: string;
-  workloadVersion?: string;
-  conditions: ConditionGenerationInput[];
-}
