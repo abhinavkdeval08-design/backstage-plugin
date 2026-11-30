@@ -198,17 +198,7 @@ export function buildProfileCondition(input: ConditionGenerationInput): Conditio
 
   // 1. Check static required fields and extract values
   for (const field of fields) {
-    let val = values[field.name];
-
-    const isBlank =
-      val === undefined ||
-      val === null ||
-      (typeof val === 'string' && val.trim() === '');
-
-    // Fall back to defaultValue if provided and value is missing or blank
-    if (isBlank && field.defaultValue !== undefined) {
-      val = field.defaultValue;
-    }
+    const val = values[field.name];
 
     const isEmpty =
       val === undefined ||

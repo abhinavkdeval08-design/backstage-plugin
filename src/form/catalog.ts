@@ -9,48 +9,12 @@ import {
 } from './types';
 
 /**
- * Formats camelCase/snake_case property names into human-readable labels,
- * preserving common technical acronyms and units (MiB, GiB, CPU, GPU, URI, etc.).
+ * Formats camelCase/snake_case property names into human-readable labels.
  */
 export function formatFieldLabel(propName: string): string {
   if (!propName) return '';
 
-  const acronymMap: Record<string, string> = {
-    mib: 'MiB',
-    gib: 'GiB',
-    tib: 'TiB',
-    kib: 'KiB',
-    cpu: 'CPU',
-    gpu: 'GPU',
-    uri: 'URI',
-    url: 'URL',
-    id: 'ID',
-    ip: 'IP',
-    dns: 'DNS',
-    tls: 'TLS',
-    ssl: 'SSL',
-    http: 'HTTP',
-    https: 'HTTPS',
-    api: 'API',
-    db: 'DB',
-    vm: 'VM',
-    ram: 'RAM',
-    os: 'OS',
-    io: 'IO',
-  };
-
-  // Protect mixed-case unit suffixes (MiB, GiB, TiB, KiB) before splitting camelCase
-  const unitTokens: Record<string, string> = {
-    mib: 'ZZZMIBZZZ',
-    gib: 'ZZZGIBZZZ',
-    tib: 'ZZZTIBZZZ',
-    kib: 'ZZZKIBZZZ',
-  };
-
   let s = propName;
-  for (const [unit, token] of Object.entries(unitTokens)) {
-    s = s.replace(new RegExp(unit, 'gi'), token);
-  }
 
   // Split camelCase & transition boundaries
   s = s
@@ -59,18 +23,7 @@ export function formatFieldLabel(propName: string): string {
     .replace(/[-_.]+/g, ' ')
     .trim();
 
-  // Restore unit tokens
-  s = s
-    .replace(/ZZZMIBZZZ/g, 'MiB')
-    .replace(/ZZZGIBZZZ/g, 'GiB')
-    .replace(/ZZZTIBZZZ/g, 'TiB')
-    .replace(/ZZZKIBZZZ/g, 'KiB');
-
   const words = s.split(/\s+/).map(word => {
-    const lower = word.toLowerCase();
-    if (acronymMap[lower]) {
-      return acronymMap[lower];
-    }
     return word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
   });
 
@@ -95,8 +48,8 @@ export function parseExtensionDefinition(
     );
   }
 
-  if (!def.metadata?.id || !def.metadata?.version) {
-    throw new Error('Extension definition missing metadata.id or metadata.version');
+  if (!def.metadata?.id) {
+    throw new Error('Extension definition missing metadata.id');
   }
 
   if (!def.spec?.kinds || !Array.isArray(def.spec.kinds)) {
@@ -232,16 +185,8 @@ export function extractConditionForms(
             description: desc,
           };
         });
-      } else if (pSchema.type === 'integer') {
-        fieldType = 'integer';
-      } else if (pSchema.type === 'number') {
-        fieldType = 'number';
-      } else if (pSchema.type === 'boolean') {
-        fieldType = 'boolean';
-      } else if (pSchema.type === 'array') {
-        fieldType = 'array';
-      } else if (pSchema.type === 'object') {
-        fieldType = 'object';
+      } else if (pSchema.type) {
+        fieldType = pSchema.type as FormFieldType;
       }
 
       const fieldDoc = ext.spec.interfaceFields?.find(
@@ -264,7 +209,6 @@ export function extractConditionForms(
         description,
         type: fieldType,
         required: isRequired,
-        defaultValue: pSchema.default,
         minimum: pSchema.minimum,
         maximum: pSchema.maximum,
         pattern: typeof pSchema.pattern === 'string' ? pSchema.pattern : undefined,
@@ -285,16 +229,14 @@ export function extractConditionForms(
       const isRequired = conditionRequiredSet.has(propName);
 
       let fieldType: FormFieldType = 'string';
-      if (pSchema.type === 'array') {
-        fieldType = 'array';
-      } else if (pSchema.type === 'object') {
-        fieldType = 'object';
-      } else if (pSchema.type === 'boolean') {
-        fieldType = 'boolean';
-      } else if (pSchema.type === 'integer') {
-        fieldType = 'integer';
+      if (pSchema.type) {
+        fieldType = pSchema.type as FormFieldType;
       }
 
+      // Look up the extension's documentation for this condition-level field. A conditionFields
+      // entry documents this property when its name matches AND it targets this schema's kind and
+      // interface type. An entry that omits appliesToKinds / appliesToInterfaceTypes is untargeted
+      // and so applies to every kind / interface type.
       const condDoc = ext.spec.conditionFields?.find(
         cf =>
           cf.name === propName &&
@@ -315,7 +257,6 @@ export function extractConditionForms(
         description,
         type: fieldType,
         required: isRequired,
-        defaultValue: pSchema.default,
         minimum: pSchema.minimum,
         maximum: pSchema.maximum,
         pattern: typeof pSchema.pattern === 'string' ? pSchema.pattern : undefined,
@@ -331,7 +272,7 @@ export function extractConditionForms(
       interfaceTypeDescription: ifaceTypeObj?.description,
       schemaId: schemaItem.id,
       fields,
-      conditionalRules: conditionalRules.length > 0 ? conditionalRules : undefined,
+      conditionalRules,
     });
   }
 

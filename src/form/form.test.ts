@@ -237,12 +237,9 @@ const sampleNatsExtension: RuntimeConditionsExtensionDefinition = {
 };
 
 describe('Catalog & Form Extraction', () => {
-  it('formats acronym labels cleanly without breaking units or case', () => {
-    expect(formatFieldLabel('minMemoryMiB')).toBe('Min Memory MiB');
-    expect(formatFieldLabel('minMemoryGiB')).toBe('Min Memory GiB');
-    expect(formatFieldLabel('cpuCores')).toBe('CPU Cores');
-    expect(formatFieldLabel('workloadURI')).toBe('Workload URI');
-    expect(formatFieldLabel('gpuVendor')).toBe('GPU Vendor');
+  it('formats camelCase and snake_case names into Title Case labels', () => {
+    expect(formatFieldLabel('minMemory')).toBe('Min Memory');
+    expect(formatFieldLabel('read_only')).toBe('Read Only');
     expect(formatFieldLabel('contentBasedDeduplication')).toBe('Content Based Deduplication');
   });
 

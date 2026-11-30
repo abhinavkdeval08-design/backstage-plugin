@@ -5,7 +5,7 @@
 
 export interface ExtensionMetadata {
   id: string;
-  version: string;
+  version?: string;
   description?: string;
 }
 
@@ -103,7 +103,6 @@ export interface FormFieldDescriptor {
   description?: string;
   type: FormFieldType;
   required: boolean;
-  defaultValue?: unknown;
   minimum?: number;
   maximum?: number;
   pattern?: string;
@@ -117,14 +116,14 @@ export interface ConditionalRule {
 
 export interface ExtractedConditionForm {
   extensionId: string;
-  version: string;
+  version?: string;
   kind: string;
   kindDescription?: string;
   interfaceType: string;
   interfaceTypeDescription?: string;
   schemaId: string;
   fields: FormFieldDescriptor[];
-  conditionalRules?: ConditionalRule[];
+  conditionalRules: ConditionalRule[];
 }
 
 export interface ConditionGenerationInput {
