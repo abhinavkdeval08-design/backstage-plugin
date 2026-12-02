@@ -1,5 +1,6 @@
 import {
   ConditionalRule,
+  ExtensionSchemaItem,
   ExtractedConditionForm,
   FormEnumOption,
   FormFieldDescriptor,
@@ -7,6 +8,12 @@ import {
   JsonSchemaProperty,
   RuntimeConditionsExtensionDefinition,
 } from './types';
+
+interface ExtractionContext {
+  ext: RuntimeConditionsExtensionDefinition;
+  schemaItem: ExtensionSchemaItem;
+  rootSchema: JsonSchemaProperty;
+}
 
 /**
  * Returns property names as field labels as-is, preserving raw field
@@ -59,21 +66,11 @@ export function parseExtensionDefinition(
  */
 function collectStaticRequiredFields(
   schema: JsonSchemaProperty,
-  targetScope: 'interface' | 'condition',
 ): Set<string> {
   const reqs = new Set<string>();
-
-  if (targetScope === 'condition') {
-    if (Array.isArray(schema.required)) {
-      schema.required.forEach(r => reqs.add(r));
-    }
-  } else {
-    const iface = schema.properties?.interface as JsonSchemaProperty | undefined;
-    if (iface && Array.isArray(iface.required)) {
-      iface.required.forEach(r => reqs.add(r));
-    }
+  if (Array.isArray(schema.required)) {
+    schema.required.forEach(r => reqs.add(r));
   }
-
   return reqs;
 }
 
@@ -114,9 +111,297 @@ function extractConditionalRules(schema: JsonSchemaProperty): ConditionalRule[] 
 }
 
 /**
+ * Resolves a local JSON Pointer (#/$defs/... or #/definitions/...) within the root schema.
+ */
+function lookupLocalRef(
+  ref: string,
+  rootSchema: JsonSchemaProperty,
+): JsonSchemaProperty | undefined {
+  if (!ref.startsWith('#/')) {
+    return undefined;
+  }
+
+  const segments = ref
+    .slice(2)
+    .split('/')
+    .map(seg => seg.replace(/~1/g, '/').replace(/~0/g, '~'));
+
+  let current: unknown = rootSchema;
+  for (const segment of segments) {
+    if (!current || typeof current !== 'object') {
+      return undefined;
+    }
+    current = (current as Record<string, unknown>)[segment];
+  }
+
+  return current && typeof current === 'object'
+    ? (current as JsonSchemaProperty)
+    : undefined;
+}
+
+function resolveSchema(
+  rawSchema: JsonSchemaProperty,
+  rootSchema: JsonSchemaProperty,
+  activeRefs: Set<string>,
+): { schema: JsonSchemaProperty; refs: Set<string>; isRecursiveRef: boolean; recursiveRef?: string } {
+  let current = rawSchema;
+  const refs = new Set(activeRefs);
+
+  while (current.$ref) {
+    const ref = current.$ref;
+    if (refs.has(ref)) {
+      const target = lookupLocalRef(ref, rootSchema);
+      return {
+        schema: target ? { ...target, ...current } : current,
+        refs,
+        isRecursiveRef: true,
+        recursiveRef: ref,
+      };
+    }
+
+    const target = lookupLocalRef(ref, rootSchema);
+    if (!target) {
+      return { schema: current, refs, isRecursiveRef: false };
+    }
+
+    refs.add(ref);
+    const { $ref: _ignoredRef, ...siblings } = current;
+    current = { ...target, ...siblings };
+  }
+
+  return { schema: current, refs, isRecursiveRef: false };
+}
+
+function inferFieldType(schema: JsonSchemaProperty): FormFieldType {
+  if (Array.isArray(schema.enum)) {
+    return 'enum';
+  }
+
+  if (Array.isArray(schema.type)) {
+    const first = schema.type.find(t => t !== 'null');
+    if (first) {
+      return first as FormFieldType;
+    }
+  } else if (schema.type) {
+    return schema.type as FormFieldType;
+  }
+
+  if ('const' in schema) {
+    if (typeof schema.const === 'number') {
+      return Number.isInteger(schema.const) ? 'integer' : 'number';
+    }
+    if (typeof schema.const === 'boolean') {
+      return 'boolean';
+    }
+    if (Array.isArray(schema.const)) {
+      return 'array';
+    }
+    if (schema.const && typeof schema.const === 'object') {
+      return 'object';
+    }
+    return 'string';
+  }
+
+  if (schema.properties && typeof schema.properties === 'object') {
+    return 'object';
+  }
+
+  if (schema.items && !Array.isArray(schema.items)) {
+    return 'array';
+  }
+
+  const unionBranches = schema.oneOf ?? schema.anyOf;
+  if (Array.isArray(unionBranches)) {
+    const branchTypes = new Set(
+      unionBranches
+        .map(b => {
+          if (Array.isArray(b.type)) {
+            return b.type.find(t => t !== 'null');
+          }
+          return b.type ?? (b.properties ? 'object' : undefined);
+        })
+        .filter((t): t is string => Boolean(t)),
+    );
+    if (branchTypes.size === 1) {
+      return Array.from(branchTypes)[0] as FormFieldType;
+    }
+  }
+
+  return 'string';
+}
+
+function hasValueShape(branch: JsonSchemaProperty): boolean {
+  return Boolean(
+    branch.$ref ||
+      branch.type ||
+      branch.properties ||
+      branch.items ||
+      branch.enum ||
+      'const' in branch,
+  );
+}
+
+function buildEnumOptions(
+  pSchema: JsonSchemaProperty,
+  ctx: ExtractionContext,
+  path: string,
+  name: string,
+): FormEnumOption[] | undefined {
+  if (!Array.isArray(pSchema.enum)) {
+    return undefined;
+  }
+
+  const fieldValueMatch = ctx.ext.spec.fieldValues?.find(
+    fv =>
+      fv.targetKind === ctx.schemaItem.appliesToKind &&
+      fv.targetType === ctx.schemaItem.appliesToInterfaceType &&
+      (fv.field === path || ((path === `interface.${name}` || path === name) && fv.field === name)),
+  );
+
+  return pSchema.enum.map(val => {
+    const sVal = String(val);
+    return {
+      value: sVal,
+      label: sVal.charAt(0).toUpperCase() + sVal.slice(1),
+      description: fieldValueMatch?.valueDescriptions?.[sVal],
+    };
+  });
+}
+
+function extractFieldDescriptor(
+  name: string,
+  path: string,
+  location: 'interface' | 'condition',
+  rawSchema: JsonSchemaProperty,
+  required: boolean,
+  ctx: ExtractionContext,
+  activeRefs: Set<string>,
+  overrideDescription?: string,
+  // Canonical data path used for children and fieldValues lookups. Differs from `path`
+  // only for union variants, whose display path carries a unique `#idx` suffix.
+  pathBase: string = path,
+): FormFieldDescriptor {
+  const { schema: pSchema, refs, isRecursiveRef, recursiveRef } = resolveSchema(
+    rawSchema,
+    ctx.rootSchema,
+    activeRefs,
+  );
+
+  const description =
+    overrideDescription ||
+    pSchema.description ||
+    rawSchema.description ||
+    (location === 'interface' ? `Specifies ${name}` : `Condition property ${name}`);
+
+  if (isRecursiveRef) {
+    return {
+      name,
+      path,
+      location,
+      label: formatFieldLabel(name),
+      description,
+      type: inferFieldType(pSchema),
+      required,
+      isRecursiveRef: true,
+      recursiveRef,
+    };
+  }
+
+  const fieldType = inferFieldType(pSchema);
+  const descriptor: FormFieldDescriptor = {
+    name,
+    path,
+    location,
+    label: formatFieldLabel(name),
+    description,
+    type: fieldType,
+    required,
+    minimum: pSchema.minimum,
+    maximum: pSchema.maximum,
+    pattern: typeof pSchema.pattern === 'string' ? pSchema.pattern : undefined,
+    enumOptions: buildEnumOptions(pSchema, ctx, pathBase, name),
+  };
+
+  if ('const' in pSchema) {
+    descriptor.constValue = pSchema.const;
+  }
+
+  if (fieldType === 'object' && pSchema.properties) {
+    const childRequired = new Set(pSchema.required ?? []);
+    const children = Object.entries(pSchema.properties).map(
+      ([childName, childProp]) =>
+        extractFieldDescriptor(
+          childName,
+          `${pathBase}.${childName}`,
+          location,
+          (childProp || {}) as JsonSchemaProperty,
+          childRequired.has(childName),
+          ctx,
+          refs,
+        ),
+    );
+    if (children.length > 0) {
+      descriptor.children = children;
+    }
+  } else if (fieldType === 'array' && pSchema.items && !Array.isArray(pSchema.items)) {
+    descriptor.itemDescriptor = extractFieldDescriptor(
+      `${name}[]`,
+      `${pathBase}[]`,
+      location,
+      pSchema.items,
+      false,
+      ctx,
+      refs,
+    );
+  }
+
+  if (
+    fieldType === 'object' &&
+    pSchema.additionalProperties &&
+    typeof pSchema.additionalProperties === 'object'
+  ) {
+    descriptor.mapValueDescriptor = extractFieldDescriptor(
+      `${name}{}`,
+      `${pathBase}{}`,
+      location,
+      pSchema.additionalProperties,
+      false,
+      ctx,
+      refs,
+    );
+  }
+
+  const unionBranches = pSchema.oneOf ?? pSchema.anyOf;
+  if (
+    Array.isArray(unionBranches) &&
+    !descriptor.children &&
+    !descriptor.itemDescriptor &&
+    !descriptor.mapValueDescriptor
+  ) {
+    const shapedBranches = unionBranches.filter(hasValueShape);
+    if (shapedBranches.length > 0) {
+      descriptor.variants = shapedBranches.map((branch, idx) =>
+        extractFieldDescriptor(
+          `${name}#${idx}`,
+          `${path}#${idx}`,
+          location,
+          branch,
+          false,
+          ctx,
+          refs,
+          undefined,
+          pathBase,
+        ),
+      );
+    }
+  }
+
+  return descriptor;
+}
+
+/**
  * Extracts form field descriptors from an extension definition.
- * Covers interface fields, condition-level fields (e.g. env, configuration),
- * enums with descriptions, and dynamic validation metadata.
+ * Recursively extracts nested objects, arrays, $ref/$defs, and union variants.
  */
 export function extractConditionForms(
   ext: RuntimeConditionsExtensionDefinition,
@@ -136,43 +421,24 @@ export function extractConditionForms(
     const fields: FormFieldDescriptor[] = [];
     const schemaObj = schemaItem.schema ?? {};
     const conditionalRules = extractConditionalRules(schemaObj);
+    const ctx: ExtractionContext = {
+      ext,
+      schemaItem,
+      rootSchema: schemaObj,
+    };
 
     // 1. Extract Interface fields (if interface property exists)
-    const ifaceSchema = schemaObj.properties?.interface as JsonSchemaProperty | undefined;
+    const rawIfaceSchema = schemaObj.properties?.interface as JsonSchemaProperty | undefined;
+    const resolvedIface = rawIfaceSchema
+      ? resolveSchema(rawIfaceSchema, schemaObj, new Set())
+      : undefined;
+    const ifaceSchema = resolvedIface?.schema;
     const ifaceProps = ifaceSchema?.properties ?? {};
-    const ifaceRequiredSet = collectStaticRequiredFields(schemaObj, 'interface');
+    const ifaceRequiredSet = new Set(ifaceSchema?.required ?? []);
 
     for (const [propName, propVal] of Object.entries(ifaceProps)) {
       if (propVal && typeof propVal === 'object' && 'const' in propVal) {
         continue;
-      }
-
-      const pSchema = (propVal || {}) as JsonSchemaProperty;
-      const isRequired = ifaceRequiredSet.has(propName);
-
-      let fieldType: FormFieldType = 'string';
-      let enumOptions: FormEnumOption[] | undefined;
-
-      if (Array.isArray(pSchema.enum)) {
-        fieldType = 'enum';
-        const fieldValueMatch = ext.spec.fieldValues?.find(
-          fv =>
-            fv.targetKind === schemaItem.appliesToKind &&
-            fv.targetType === schemaItem.appliesToInterfaceType &&
-            (fv.field === `interface.${propName}` || fv.field === propName),
-        );
-
-        enumOptions = pSchema.enum.map(val => {
-          const sVal = String(val);
-          const desc = fieldValueMatch?.valueDescriptions?.[sVal];
-          return {
-            value: sVal,
-            label: sVal.charAt(0).toUpperCase() + sVal.slice(1),
-            description: desc,
-          };
-        });
-      } else if (pSchema.type) {
-        fieldType = pSchema.type as FormFieldType;
       }
 
       const fieldDoc = ext.spec.interfaceFields?.find(
@@ -182,41 +448,27 @@ export function extractConditionForms(
           f.name === propName,
       );
 
-      const description =
-        fieldDoc?.description ||
-        pSchema.description ||
-        `Specifies ${propName}`;
-
-      fields.push({
-        name: propName,
-        path: `interface.${propName}`,
-        location: 'interface',
-        label: formatFieldLabel(propName),
-        description,
-        type: fieldType,
-        required: isRequired,
-        minimum: pSchema.minimum,
-        maximum: pSchema.maximum,
-        pattern: typeof pSchema.pattern === 'string' ? pSchema.pattern : undefined,
-        enumOptions,
-      });
+      fields.push(
+        extractFieldDescriptor(
+          propName,
+          `interface.${propName}`,
+          'interface',
+          (propVal || {}) as JsonSchemaProperty,
+          ifaceRequiredSet.has(propName),
+          ctx,
+          resolvedIface?.refs ?? new Set(),
+          fieldDoc?.description,
+        ),
+      );
     }
 
     // 2. Extract Condition-level fields (e.g. env, configuration)
     const rootProps = schemaObj.properties ?? {};
-    const conditionRequiredSet = collectStaticRequiredFields(schemaObj, 'condition');
+    const conditionRequiredSet = collectStaticRequiredFields(schemaObj);
 
     for (const [propName, propVal] of Object.entries(rootProps)) {
       if (['kind', 'interface', 'name', 'optional'].includes(propName)) {
         continue;
-      }
-
-      const pSchema = (propVal || {}) as JsonSchemaProperty;
-      const isRequired = conditionRequiredSet.has(propName);
-
-      let fieldType: FormFieldType = 'string';
-      if (pSchema.type) {
-        fieldType = pSchema.type as FormFieldType;
       }
 
       // Look up the extension's documentation for this condition-level field. A conditionFields
@@ -230,23 +482,18 @@ export function extractConditionForms(
           (!cf.appliesToInterfaceTypes || cf.appliesToInterfaceTypes.includes(schemaItem.appliesToInterfaceType)),
       );
 
-      const description =
-        condDoc?.description ||
-        pSchema.description ||
-        `Condition property ${propName}`;
-
-      fields.push({
-        name: propName,
-        path: propName,
-        location: 'condition',
-        label: formatFieldLabel(propName),
-        description,
-        type: fieldType,
-        required: isRequired,
-        minimum: pSchema.minimum,
-        maximum: pSchema.maximum,
-        pattern: typeof pSchema.pattern === 'string' ? pSchema.pattern : undefined,
-      });
+      fields.push(
+        extractFieldDescriptor(
+          propName,
+          propName,
+          'condition',
+          (propVal || {}) as JsonSchemaProperty,
+          conditionRequiredSet.has(propName),
+          ctx,
+          new Set(),
+          condDoc?.description,
+        ),
+      );
     }
 
     result.push({
