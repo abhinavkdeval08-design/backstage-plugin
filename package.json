@@ -27,6 +27,7 @@
     "@backstage/core-plugin-api": "^1.9.0",
     "@backstage/plugin-catalog-react": "^1.9.0",
     "@backstage/plugin-kubernetes-react": "^0.1.0",
+    "@types/json-schema": "^7.0.15",
     "react-use": "^17.5.0"
   },
   "peerDependencies": {

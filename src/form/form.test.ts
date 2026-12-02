@@ -2,8 +2,8 @@ import {
   extractConditionForms,
   formatFieldLabel,
 } from './catalog';
+import type { JSONSchema7 } from 'json-schema';
 import {
-  JsonSchemaProperty,
   RuntimeConditionsExtensionDefinition,
 } from './types';
 
@@ -473,7 +473,7 @@ describe('Recursive Object, Array, and $ref Extraction', () => {
 });
 
 const mkExt = (
-  schema: JsonSchemaProperty,
+  schema: JSONSchema7,
   extra: Partial<RuntimeConditionsExtensionDefinition['spec']> = {},
 ): RuntimeConditionsExtensionDefinition => ({
   apiVersion: 'runtimeconditions.io/v1alpha1',
