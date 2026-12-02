@@ -2,7 +2,10 @@ import {
   extractConditionForms,
   formatFieldLabel,
 } from './catalog';
-import { RuntimeConditionsExtensionDefinition } from './types';
+import {
+  JsonSchemaProperty,
+  RuntimeConditionsExtensionDefinition,
+} from './types';
 
 const sampleGpuExtension: RuntimeConditionsExtensionDefinition = {
   apiVersion: 'runtimeconditions.io/v1alpha1',
@@ -265,5 +268,313 @@ describe('Catalog & Form Extraction', () => {
     expect(form.fields).toHaveLength(1);
     expect(form.fields[0].name).toBe('configuration');
     expect(form.fields[0].location).toBe('condition');
+  });
+});
+const sampleApiHttpExtension: RuntimeConditionsExtensionDefinition = {
+  apiVersion: 'runtimeconditions.io/v1alpha1',
+  kind: 'RuntimeConditionsExtensionDefinition',
+  metadata: {
+    id: 'https://runtimeconditions.io/extensions/rc/common-integrations/v1alpha4/runtimeconditions.extension.yaml',
+    version: 'v1alpha4',
+    description: 'Common integrations',
+  },
+  spec: {
+    kinds: [{ name: 'api' }],
+    interfaceTypes: [{ name: 'http', targetKind: 'api' }],
+    schemas: [
+      {
+        id: 'api-http-interface',
+        appliesToKind: 'api',
+        appliesToInterfaceType: 'http',
+        schema: {
+          type: 'object',
+          required: ['kind', 'interface'],
+          properties: {
+            kind: { const: 'api' },
+            interface: {
+              type: 'object',
+              required: ['type'],
+              properties: {
+                type: { const: 'http' },
+                spec: {
+                  type: 'object',
+                  required: ['format', 'uri'],
+                  properties: {
+                    format: {
+                      const: 'openapi',
+                      description: 'Format of the API document.',
+                    },
+                    uri: {
+                      type: 'string',
+                      description: 'Where the API document can be found.',
+                    },
+                    version: {
+                      type: 'string',
+                      pattern: '^[0-9]+\\.[0-9]+\\.[0-9]+$',
+                    },
+                  },
+                },
+                operations: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    required: ['method', 'path'],
+                    properties: {
+                      method: { enum: ['GET', 'POST', 'DELETE'] },
+                      path: { type: 'string' },
+                      requestBodySchema: {
+                        $ref: '#/$defs/simpleSchema',
+                        description: 'Shape of the request body.',
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          $defs: {
+            simpleSchema: {
+              oneOf: [
+                {
+                  type: 'string',
+                  enum: ['string', 'number', 'integer', 'boolean', 'null'],
+                },
+                {
+                  type: 'object',
+                  additionalProperties: { $ref: '#/$defs/simpleSchema' },
+                },
+                {
+                  type: 'array',
+                  items: { $ref: '#/$defs/simpleSchema' },
+                },
+              ],
+            },
+          },
+        },
+      },
+    ],
+  },
+};
+
+const sampleS3BucketExtension: RuntimeConditionsExtensionDefinition = {
+  apiVersion: 'runtimeconditions.io/v1alpha1',
+  kind: 'RuntimeConditionsExtensionDefinition',
+  metadata: {
+    id: 'https://runtimeconditions.io/extensions/aws/s3/0.2.0/runtimeconditions.extension.yaml',
+    version: '0.2.0',
+  },
+  spec: {
+    kinds: [{ name: 'aws.s3' }],
+    interfaceTypes: [{ name: 'bucket', targetKind: 'aws.s3' }],
+    schemas: [
+      {
+        id: 'aws-s3-bucket-interface',
+        appliesToKind: 'aws.s3',
+        appliesToInterfaceType: 'bucket',
+        schema: {
+          type: 'object',
+          required: ['kind', 'interface'],
+          properties: {
+            kind: { const: 'aws.s3' },
+            interface: {
+              type: 'object',
+              required: ['type', 'operations'],
+              properties: {
+                type: { const: 'bucket' },
+                operations: {
+                  type: 'array',
+                  items: {
+                    oneOf: [
+                      {
+                        type: 'object',
+                        required: ['name'],
+                        properties: { name: { const: 'AbortMultipartUpload' } },
+                      },
+                      {
+                        type: 'object',
+                        required: ['name', 'role'],
+                        properties: {
+                          name: { const: 'CopyObject' },
+                          role: { enum: ['destination', 'source'] },
+                        },
+                      },
+                    ],
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    ],
+  },
+};
+
+describe('Recursive Object, Array, and $ref Extraction', () => {
+  it('recursively extracts nested object properties and const fields', () => {
+    const [form] = extractConditionForms(sampleApiHttpExtension);
+    const specField = form.fields.find(f => f.name === 'spec');
+
+    expect(specField?.type).toBe('object');
+    expect(specField?.children).toHaveLength(3);
+
+    const formatField = specField?.children?.find(c => c.name === 'format');
+    expect(formatField?.constValue).toBe('openapi');
+    expect(formatField?.path).toBe('interface.spec.format');
+    expect(formatField?.required).toBe(true);
+
+    const uriField = specField?.children?.find(c => c.name === 'uri');
+    expect(uriField?.type).toBe('string');
+    expect(uriField?.required).toBe(true);
+
+    const versionField = specField?.children?.find(c => c.name === 'version');
+    expect(versionField?.required).toBe(false);
+    expect(versionField?.pattern).toBe('^[0-9]+\\.[0-9]+\\.[0-9]+$');
+  });
+
+  it('recursively extracts array item descriptors and guards self-recursive $ref cycles', () => {
+    const [form] = extractConditionForms(sampleApiHttpExtension);
+    const opsField = form.fields.find(f => f.name === 'operations');
+
+    expect(opsField?.type).toBe('array');
+    expect(opsField?.itemDescriptor?.type).toBe('object');
+
+    const opChildren = opsField?.itemDescriptor?.children ?? [];
+    const methodField = opChildren.find(c => c.name === 'method');
+    expect(methodField?.type).toBe('enum');
+    expect(methodField?.required).toBe(true);
+    expect(methodField?.enumOptions?.map(o => o.value)).toEqual(['GET', 'POST', 'DELETE']);
+
+    const bodySchemaField = opChildren.find(c => c.name === 'requestBodySchema');
+    expect(bodySchemaField?.description).toBe('Shape of the request body.');
+    expect(bodySchemaField?.variants).toHaveLength(3);
+
+    const arrayVariant = bodySchemaField?.variants?.[2];
+    expect(arrayVariant?.type).toBe('array');
+    expect(arrayVariant?.itemDescriptor?.isRecursiveRef).toBe(true);
+  });
+
+  it('extracts oneOf variants inside array items', () => {
+    const [form] = extractConditionForms(sampleS3BucketExtension);
+    const opsField = form.fields.find(f => f.name === 'operations');
+
+    expect(opsField?.type).toBe('array');
+    const itemVariants = opsField?.itemDescriptor?.variants ?? [];
+    expect(itemVariants).toHaveLength(2);
+
+    const copyVariant = itemVariants[1];
+    expect(copyVariant.type).toBe('object');
+    expect(copyVariant.children?.find(c => c.name === 'name')?.constValue).toBe('CopyObject');
+    expect(copyVariant.children?.find(c => c.name === 'role')?.enumOptions?.map(o => o.value)).toEqual([
+      'destination',
+      'source',
+    ]);
+  });
+});
+
+const mkExt = (
+  schema: JsonSchemaProperty,
+  extra: Partial<RuntimeConditionsExtensionDefinition['spec']> = {},
+): RuntimeConditionsExtensionDefinition => ({
+  apiVersion: 'runtimeconditions.io/v1alpha1',
+  kind: 'RuntimeConditionsExtensionDefinition',
+  metadata: { id: 'test' },
+  spec: {
+    kinds: [{ name: 'k' }],
+    interfaceTypes: [{ name: 't', targetKind: 'k' }],
+    schemas: [{ id: 's', appliesToKind: 'k', appliesToInterfaceType: 't', schema }],
+    ...extra,
+  },
+});
+
+describe('Map values, nullable types, $ref interface, variant paths', () => {
+  it('extracts additionalProperties as mapValueDescriptor (aws/sqs tags shape)', () => {
+    const [form] = extractConditionForms(
+      mkExt({
+        type: 'object',
+        properties: {
+          kind: { const: 'k' },
+          interface: {
+            type: 'object',
+            properties: {
+              tags: {
+                type: 'object',
+                additionalProperties: { type: 'string', description: 'A tag value' },
+              },
+            },
+          },
+        },
+      }),
+    );
+    const tags = form.fields.find(f => f.name === 'tags');
+    expect(tags?.type).toBe('object');
+    expect(tags?.mapValueDescriptor?.type).toBe('string');
+    expect(tags?.mapValueDescriptor?.path).toBe('interface.tags{}');
+  });
+
+  it('picks the first non-null type for nullable array types', () => {
+    const [form] = extractConditionForms(
+      mkExt({
+        type: 'object',
+        properties: {
+          kind: { const: 'k' },
+          interface: { type: 'object', properties: { a: { type: ['null', 'integer'] } } },
+        },
+      }),
+    );
+    expect(form.fields[0].type).toBe('integer');
+  });
+
+  it('keeps required fields when interface is a $ref', () => {
+    const [form] = extractConditionForms(
+      mkExt({
+        type: 'object',
+        properties: { kind: { const: 'k' }, interface: { $ref: '#/$defs/I' } },
+        $defs: { I: { type: 'object', required: ['a'], properties: { a: { type: 'string' } } } },
+      }),
+    );
+    expect(form.fields.find(f => f.name === 'a')?.required).toBe(true);
+  });
+
+  it('gives variants unique paths while children keep the canonical data path', () => {
+    const [form] = extractConditionForms(sampleS3BucketExtension);
+    const variants = form.fields.find(f => f.name === 'operations')?.itemDescriptor?.variants ?? [];
+    expect(variants.map(v => v.path)).toEqual(['interface.operations[]#0', 'interface.operations[]#1']);
+    expect(variants[1].children?.find(c => c.name === 'role')?.path).toBe('interface.operations[].role');
+  });
+
+  it('matches fieldValues descriptions for variant children by canonical path', () => {
+    const ext = mkExt(sampleS3BucketExtension.spec.schemas[0].schema, {
+      kinds: [{ name: 'aws.s3' }],
+      interfaceTypes: [{ name: 'bucket', targetKind: 'aws.s3' }],
+      fieldValues: [
+        {
+          field: 'interface.operations[].role',
+          targetKind: 'aws.s3',
+          targetType: 'bucket',
+          values: ['destination', 'source'],
+          valueDescriptions: { source: 'Where the object is read from.' },
+        },
+      ],
+    });
+    ext.spec.schemas[0].appliesToKind = 'aws.s3';
+    ext.spec.schemas[0].appliesToInterfaceType = 'bucket';
+
+    const [form] = extractConditionForms(ext);
+    const variants = form.fields.find(f => f.name === 'operations')?.itemDescriptor?.variants ?? [];
+    const role = variants[1].children?.find(c => c.name === 'role');
+    expect(role?.enumOptions?.find(o => o.value === 'source')?.description).toBe(
+      'Where the object is read from.',
+    );
+  });
+
+  it('records which $ref a recursive stub points back to', () => {
+    const [form] = extractConditionForms(sampleApiHttpExtension);
+    const body = form.fields
+      .find(f => f.name === 'operations')
+      ?.itemDescriptor?.children?.find(c => c.name === 'requestBodySchema');
+    expect(body?.variants?.[2].itemDescriptor?.recursiveRef).toBe('#/$defs/simpleSchema');
+    expect(body?.variants?.[1].mapValueDescriptor?.isRecursiveRef).toBe(true);
+    expect(body?.variants?.[1].mapValueDescriptor?.recursiveRef).toBe('#/$defs/simpleSchema');
   });
 });

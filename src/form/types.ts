@@ -43,7 +43,7 @@ export interface ExtensionFieldValue {
 }
 
 export interface JsonSchemaProperty {
-  type?: string;
+  type?: string | string[];
   enum?: (string | number | boolean)[];
   const?: unknown;
   description?: string;
@@ -53,6 +53,7 @@ export interface JsonSchemaProperty {
   default?: unknown;
   required?: string[];
   properties?: Record<string, JsonSchemaProperty>;
+  additionalProperties?: boolean | JsonSchemaProperty;
   items?: JsonSchemaProperty | JsonSchemaProperty[];
   oneOf?: JsonSchemaProperty[];
   anyOf?: JsonSchemaProperty[];
@@ -62,6 +63,8 @@ export interface JsonSchemaProperty {
   else?: JsonSchemaProperty;
   not?: JsonSchemaProperty;
   $ref?: string;
+  $defs?: Record<string, JsonSchemaProperty>;
+  definitions?: Record<string, JsonSchemaProperty>;
   [key: string]: unknown;
 }
 
@@ -97,16 +100,25 @@ export interface FormEnumOption {
 
 export interface FormFieldDescriptor {
   name: string;
-  path: string; // e.g. 'interface.count' or 'env' or 'configuration'
+  path: string; // e.g. 'interface.count', 'interface.spec.uri', or 'configuration'
   location: 'interface' | 'condition';
   label: string;
   description?: string;
   type: FormFieldType;
   required: boolean;
+  constValue?: unknown;
   minimum?: number;
   maximum?: number;
   pattern?: string;
   enumOptions?: FormEnumOption[];
+  children?: FormFieldDescriptor[];
+  itemDescriptor?: FormFieldDescriptor;
+  variants?: FormFieldDescriptor[];
+  /** Descriptor for the values of a map-like object (additionalProperties). */
+  mapValueDescriptor?: FormFieldDescriptor;
+  isRecursiveRef?: boolean;
+  /** The $ref this node points back to, when isRecursiveRef is true. */
+  recursiveRef?: string;
 }
 
 export interface ConditionalRule {
