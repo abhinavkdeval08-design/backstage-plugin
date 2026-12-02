@@ -3,6 +3,8 @@
  * Decoupled from Backstage UI to allow reuse across CLI and runtimeconditions.io web playground.
  */
 
+import type { JSONSchema7 } from 'json-schema';
+
 export interface ExtensionMetadata {
   id: string;
   version?: string;
@@ -42,38 +44,12 @@ export interface ExtensionFieldValue {
   valueDescriptions?: Record<string, string>;
 }
 
-export interface JsonSchemaProperty {
-  type?: string | string[];
-  enum?: (string | number | boolean)[];
-  const?: unknown;
-  description?: string;
-  minimum?: number;
-  maximum?: number;
-  pattern?: string;
-  default?: unknown;
-  required?: string[];
-  properties?: Record<string, JsonSchemaProperty>;
-  additionalProperties?: boolean | JsonSchemaProperty;
-  items?: JsonSchemaProperty | JsonSchemaProperty[];
-  oneOf?: JsonSchemaProperty[];
-  anyOf?: JsonSchemaProperty[];
-  allOf?: JsonSchemaProperty[];
-  if?: JsonSchemaProperty;
-  then?: JsonSchemaProperty;
-  else?: JsonSchemaProperty;
-  not?: JsonSchemaProperty;
-  $ref?: string;
-  $defs?: Record<string, JsonSchemaProperty>;
-  definitions?: Record<string, JsonSchemaProperty>;
-  [key: string]: unknown;
-}
-
 export interface ExtensionSchemaItem {
   id: string;
   appliesToKind: string;
   appliesToInterfaceType: string;
   description?: string;
-  schema: JsonSchemaProperty;
+  schema: JSONSchema7;
 }
 
 export interface RuntimeConditionsExtensionDefinition {
@@ -122,8 +98,8 @@ export interface FormFieldDescriptor {
 }
 
 export interface ConditionalRule {
-  if?: JsonSchemaProperty;
-  then?: JsonSchemaProperty;
+  if?: JSONSchema7;
+  then?: JSONSchema7;
 }
 
 export interface ExtractedConditionForm {

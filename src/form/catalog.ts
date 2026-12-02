@@ -1,3 +1,4 @@
+import type { JSONSchema7, JSONSchema7Definition, JSONSchema7TypeName } from 'json-schema';
 import {
   ConditionalRule,
   ExtensionSchemaItem,
@@ -5,14 +6,22 @@ import {
   FormEnumOption,
   FormFieldDescriptor,
   FormFieldType,
-  JsonSchemaProperty,
   RuntimeConditionsExtensionDefinition,
 } from './types';
 
 interface ExtractionContext {
   ext: RuntimeConditionsExtensionDefinition;
   schemaItem: ExtensionSchemaItem;
-  rootSchema: JsonSchemaProperty;
+  rootSchema: JSONSchema7;
+}
+
+/**
+ * Narrows a JSONSchema7Definition (which may be a boolean schema) to an object schema.
+ */
+function isSchemaObject(
+  def: JSONSchema7Definition | undefined,
+): def is JSONSchema7 {
+  return Boolean(def && typeof def === 'object');
 }
 
 /**
@@ -65,7 +74,7 @@ export function parseExtensionDefinition(
  * Excludes conditional (if/then) requirements to prevent false rejections.
  */
 function collectStaticRequiredFields(
-  schema: JsonSchemaProperty,
+  schema: JSONSchema7,
 ): Set<string> {
   const reqs = new Set<string>();
   if (Array.isArray(schema.required)) {
@@ -77,30 +86,30 @@ function collectStaticRequiredFields(
 /**
  * Extracts conditional rules (if/then blocks) from root schema and allOf blocks.
  */
-function extractConditionalRules(schema: JsonSchemaProperty): ConditionalRule[] {
+function extractConditionalRules(schema: JSONSchema7): ConditionalRule[] {
   const rules: ConditionalRule[] = [];
 
-  if (schema.if && schema.then) {
+  if (isSchemaObject(schema.if) && isSchemaObject(schema.then)) {
     rules.push({ if: schema.if, then: schema.then });
   }
 
   if (Array.isArray(schema.allOf)) {
     for (const sub of schema.allOf) {
-      if (sub.if && sub.then) {
+      if (isSchemaObject(sub) && isSchemaObject(sub.if) && isSchemaObject(sub.then)) {
         rules.push({ if: sub.if, then: sub.then });
       }
     }
   }
 
   // Also check interface-level if/then if present
-  const iface = schema.properties?.interface as JsonSchemaProperty | undefined;
-  if (iface) {
-    if (iface.if && iface.then) {
+  const iface = schema.properties?.interface;
+  if (isSchemaObject(iface)) {
+    if (isSchemaObject(iface.if) && isSchemaObject(iface.then)) {
       rules.push({ if: iface.if, then: iface.then });
     }
     if (Array.isArray(iface.allOf)) {
       for (const sub of iface.allOf) {
-        if (sub.if && sub.then) {
+        if (isSchemaObject(sub) && isSchemaObject(sub.if) && isSchemaObject(sub.then)) {
           rules.push({ if: sub.if, then: sub.then });
         }
       }
@@ -115,8 +124,8 @@ function extractConditionalRules(schema: JsonSchemaProperty): ConditionalRule[] 
  */
 function lookupLocalRef(
   ref: string,
-  rootSchema: JsonSchemaProperty,
-): JsonSchemaProperty | undefined {
+  rootSchema: JSONSchema7,
+): JSONSchema7 | undefined {
   if (!ref.startsWith('#/')) {
     return undefined;
   }
@@ -135,7 +144,7 @@ function lookupLocalRef(
   }
 
   return current && typeof current === 'object'
-    ? (current as JsonSchemaProperty)
+    ? (current as JSONSchema7)
     : undefined;
 }
 
@@ -146,10 +155,10 @@ function lookupLocalRef(
  * over the resolved target (e.g. a field-level `description` alongside `$ref`).
  */
 function resolveSchema(
-  rawSchema: JsonSchemaProperty,
-  rootSchema: JsonSchemaProperty,
+  rawSchema: JSONSchema7,
+  rootSchema: JSONSchema7,
   activeRefs: Set<string>,
-): { schema: JsonSchemaProperty; refs: Set<string>; isRecursiveRef: boolean; recursiveRef?: string } {
+): { schema: JSONSchema7; refs: Set<string>; isRecursiveRef: boolean; recursiveRef?: string } {
   let current = rawSchema;
   const refs = new Set(activeRefs);
 
@@ -178,7 +187,7 @@ function resolveSchema(
   return { schema: current, refs, isRecursiveRef: false };
 }
 
-function inferFieldType(schema: JsonSchemaProperty): FormFieldType {
+function inferFieldType(schema: JSONSchema7): FormFieldType {
   if (Array.isArray(schema.enum)) {
     return 'enum';
   }
@@ -224,12 +233,15 @@ function inferFieldType(schema: JsonSchemaProperty): FormFieldType {
     const branchTypes = new Set(
       unionBranches
         .map(b => {
+          if (!isSchemaObject(b)) {
+            return undefined;
+          }
           if (Array.isArray(b.type)) {
             return b.type.find(t => t !== 'null');
           }
           return b.type ?? (b.properties ? 'object' : undefined);
         })
-        .filter((t): t is string => Boolean(t)),
+        .filter((t): t is JSONSchema7TypeName => Boolean(t)),
     );
     if (branchTypes.size === 1) {
       return Array.from(branchTypes)[0] as FormFieldType;
@@ -241,7 +253,10 @@ function inferFieldType(schema: JsonSchemaProperty): FormFieldType {
 
 // Distinguish selectable input shapes from pure validation constraints (e.g. `{ required: [...] }`)
 // so constraint-only oneOf/anyOf entries are not rendered as form variants.
-function hasValueShape(branch: JsonSchemaProperty): boolean {
+function hasValueShape(branch: JSONSchema7Definition): branch is JSONSchema7 {
+  if (!isSchemaObject(branch)) {
+    return false;
+  }
   return Boolean(
     branch.$ref ||
       branch.type ||
@@ -253,7 +268,7 @@ function hasValueShape(branch: JsonSchemaProperty): boolean {
 }
 
 function buildEnumOptions(
-  schemaProp: JsonSchemaProperty,
+  schemaProp: JSONSchema7,
   ctx: ExtractionContext,
   path: string,
   name: string,
@@ -286,7 +301,7 @@ function extractFieldDescriptor(
   name: string,
   path: string,
   location: 'interface' | 'condition',
-  rawSchema: JsonSchemaProperty,
+  rawSchema: JSONSchema7,
   required: boolean,
   ctx: ExtractionContext,
   activeRefs: Set<string>,
@@ -342,22 +357,23 @@ function extractFieldDescriptor(
 
   if (fieldType === 'object' && pSchema.properties) {
     const childRequired = new Set(pSchema.required ?? []);
-    const children = Object.entries(pSchema.properties).map(
-      ([childName, childProp]) =>
+    const children = Object.entries(pSchema.properties)
+      .filter((entry): entry is [string, JSONSchema7] => isSchemaObject(entry[1]))
+      .map(([childName, childProp]) =>
         extractFieldDescriptor(
           childName,
           `${pathBase}.${childName}`,
           location,
-          (childProp || {}) as JsonSchemaProperty,
+          childProp,
           childRequired.has(childName),
           ctx,
           refs,
         ),
-    );
+      );
     if (children.length > 0) {
       descriptor.children = children;
     }
-  } else if (fieldType === 'array' && pSchema.items && !Array.isArray(pSchema.items)) {
+  } else if (fieldType === 'array' && !Array.isArray(pSchema.items) && isSchemaObject(pSchema.items)) {
     descriptor.itemDescriptor = extractFieldDescriptor(
       `${name}[]`,
       `${pathBase}[]`,
@@ -369,11 +385,7 @@ function extractFieldDescriptor(
     );
   }
 
-  if (
-    fieldType === 'object' &&
-    pSchema.additionalProperties &&
-    typeof pSchema.additionalProperties === 'object'
-  ) {
+  if (fieldType === 'object' && isSchemaObject(pSchema.additionalProperties)) {
     descriptor.mapValueDescriptor = extractFieldDescriptor(
       `${name}{}`,
       `${pathBase}{}`,
@@ -446,8 +458,8 @@ export function extractConditionForms(
 
     // 1. Extract Interface fields (resolve `interface` itself in case it uses `$ref`,
     // which is required to uncover its nested `properties` and `required` list).
-    const rawIfaceSchema = schemaObj.properties?.interface as JsonSchemaProperty | undefined;
-    const resolvedIface = rawIfaceSchema
+    const rawIfaceSchema = schemaObj.properties?.interface;
+    const resolvedIface = isSchemaObject(rawIfaceSchema)
       ? resolveSchema(rawIfaceSchema, schemaObj, new Set())
       : undefined;
     const ifaceSchema = resolvedIface?.schema;
@@ -455,7 +467,7 @@ export function extractConditionForms(
     const ifaceRequiredSet = new Set(ifaceSchema?.required ?? []);
 
     for (const [propName, propVal] of Object.entries(ifaceProps)) {
-      if (propVal && typeof propVal === 'object' && 'const' in propVal) {
+      if (!isSchemaObject(propVal) || 'const' in propVal) {
         continue;
       }
 
@@ -471,7 +483,7 @@ export function extractConditionForms(
           propName,
           `interface.${propName}`,
           'interface',
-          (propVal || {}) as JsonSchemaProperty,
+          propVal,
           ifaceRequiredSet.has(propName),
           ctx,
           resolvedIface?.refs ?? new Set(),
@@ -485,7 +497,7 @@ export function extractConditionForms(
     const conditionRequiredSet = collectStaticRequiredFields(schemaObj);
 
     for (const [propName, propVal] of Object.entries(rootProps)) {
-      if (['kind', 'interface', 'name', 'optional'].includes(propName)) {
+      if (['kind', 'interface', 'name', 'optional'].includes(propName) || !isSchemaObject(propVal)) {
         continue;
       }
 
@@ -505,7 +517,7 @@ export function extractConditionForms(
           propName,
           propName,
           'condition',
-          (propVal || {}) as JsonSchemaProperty,
+          propVal,
           conditionRequiredSet.has(propName),
           ctx,
           new Set(),
