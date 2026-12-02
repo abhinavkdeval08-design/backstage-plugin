@@ -139,6 +139,12 @@ function lookupLocalRef(
     : undefined;
 }
 
+/**
+ * Follows chained local `$ref` pointers while guarding against ancestor cycles.
+ * Clones `activeRefs` per traversal branch so sibling properties reusing the same
+ * definition do not falsely trip recursion detection, and merges sibling keywords
+ * over the resolved target (e.g. a field-level `description` alongside `$ref`).
+ */
 function resolveSchema(
   rawSchema: JsonSchemaProperty,
   rootSchema: JsonSchemaProperty,
@@ -177,6 +183,7 @@ function inferFieldType(schema: JsonSchemaProperty): FormFieldType {
     return 'enum';
   }
 
+  // Nullable type arrays (e.g. `['null', 'integer']`) resolve to the first concrete type.
   if (Array.isArray(schema.type)) {
     const first = schema.type.find(t => t !== 'null');
     if (first) {
@@ -210,6 +217,8 @@ function inferFieldType(schema: JsonSchemaProperty): FormFieldType {
     return 'array';
   }
 
+  // If every branch of a oneOf/anyOf shares the same underlying type (e.g. every branch is 'string'),
+  // surface that common type on the parent descriptor instead of falling through.
   const unionBranches = schema.oneOf ?? schema.anyOf;
   if (Array.isArray(unionBranches)) {
     const branchTypes = new Set(
@@ -230,6 +239,8 @@ function inferFieldType(schema: JsonSchemaProperty): FormFieldType {
   return 'string';
 }
 
+// Distinguish selectable input shapes from pure validation constraints (e.g. `{ required: [...] }`)
+// so constraint-only oneOf/anyOf entries are not rendered as form variants.
 function hasValueShape(branch: JsonSchemaProperty): boolean {
   return Boolean(
     branch.$ref ||
@@ -242,15 +253,18 @@ function hasValueShape(branch: JsonSchemaProperty): boolean {
 }
 
 function buildEnumOptions(
-  pSchema: JsonSchemaProperty,
+  schemaProp: JsonSchemaProperty,
   ctx: ExtractionContext,
   path: string,
   name: string,
 ): FormEnumOption[] | undefined {
-  if (!Array.isArray(pSchema.enum)) {
+  if (!Array.isArray(schemaProp.enum)) {
     return undefined;
   }
 
+  // Match on the canonical dotted path first; keep the bare-name check for top-level paths
+  // (`interface.<name>` or `<name>`) for backward compatibility with the original flat lookup,
+  // while preventing nested leaves from inheriting a top-level entry with the same property name.
   const fieldValueMatch = ctx.ext.spec.fieldValues?.find(
     fv =>
       fv.targetKind === ctx.schemaItem.appliesToKind &&
@@ -258,12 +272,12 @@ function buildEnumOptions(
       (fv.field === path || ((path === `interface.${name}` || path === name) && fv.field === name)),
   );
 
-  return pSchema.enum.map(val => {
-    const sVal = String(val);
+  return schemaProp.enum.map(val => {
+    const strVal = String(val);
     return {
-      value: sVal,
-      label: sVal.charAt(0).toUpperCase() + sVal.slice(1),
-      description: fieldValueMatch?.valueDescriptions?.[sVal],
+      value: strVal,
+      label: strVal.charAt(0).toUpperCase() + strVal.slice(1),
+      description: fieldValueMatch?.valueDescriptions?.[strVal],
     };
   });
 }
@@ -371,6 +385,9 @@ function extractFieldDescriptor(
     );
   }
 
+  // Only extract oneOf/anyOf as separate form variants when the node does not already
+  // define concrete object properties, array items, or map values; otherwise the union
+  // usually encodes validation constraints (e.g., required-field combos) rather than distinct inputs.
   const unionBranches = pSchema.oneOf ?? pSchema.anyOf;
   if (
     Array.isArray(unionBranches) &&
@@ -427,7 +444,8 @@ export function extractConditionForms(
       rootSchema: schemaObj,
     };
 
-    // 1. Extract Interface fields (if interface property exists)
+    // 1. Extract Interface fields (resolve `interface` itself in case it uses `$ref`,
+    // which is required to uncover its nested `properties` and `required` list).
     const rawIfaceSchema = schemaObj.properties?.interface as JsonSchemaProperty | undefined;
     const resolvedIface = rawIfaceSchema
       ? resolveSchema(rawIfaceSchema, schemaObj, new Set())
