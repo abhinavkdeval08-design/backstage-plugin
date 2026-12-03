@@ -1,6 +1,7 @@
 import type { JSONSchema7, JSONSchema7Definition, JSONSchema7TypeName } from 'json-schema';
 import {
   ConditionalRule,
+  ExtensionDependency,
   ExtensionSchemaItem,
   ExtractedConditionForm,
   FormEnumOption,
@@ -25,6 +26,23 @@ function isSchemaObject(
 }
 
 /**
+ * Normalizes a dependency entry (a bare extension ID or `{ id, version? }`) into its ID.
+ * Note: `version` is currently ignored; dependencies are matched by `id` only.
+ */
+function normalizeDependencyId(dep: ExtensionDependency): string {
+  return typeof dep === 'string' ? dep : dep.id;
+}
+
+/**
+ * Returns the IDs of the extensions that an extension declares in `spec.dependencies`.
+ */
+export function getExtensionDependencyIds(
+  ext: RuntimeConditionsExtensionDefinition,
+): string[] {
+  return (ext.spec.dependencies ?? []).map(normalizeDependencyId);
+}
+
+/**
  * Returns property names as field labels as-is, preserving raw field
  * names for developer familiarity.
  */
@@ -34,6 +52,8 @@ export function formatFieldLabel(propName: string): string {
 
 /**
  * Validates and parses a raw extension object into a type-safe definition.
+ * Additive extensions (such as `env-configuration`) may omit `spec.kinds` and
+ * `spec.interfaceTypes` when they declare a non-empty `spec.dependencies`.
  */
 export function parseExtensionDefinition(
   raw: unknown,
@@ -54,11 +74,35 @@ export function parseExtensionDefinition(
     throw new Error('Extension definition missing metadata.id');
   }
 
-  if (!def.spec?.kinds || !Array.isArray(def.spec.kinds)) {
+  if (def.spec?.dependencies !== undefined) {
+    if (!Array.isArray(def.spec.dependencies)) {
+      throw new Error('Extension definition spec.dependencies must be an array');
+    }
+    for (const dep of def.spec.dependencies) {
+      const depId = typeof dep === 'string' ? dep : dep?.id;
+      if (!depId || typeof depId !== 'string') {
+        throw new Error(
+          'Extension definition dependency entry must be a non-empty string or { id }',
+        );
+      }
+    }
+  }
+
+  const hasDependencies = Boolean(def.spec?.dependencies?.length);
+
+  if (def.spec?.kinds !== undefined) {
+    if (!Array.isArray(def.spec.kinds)) {
+      throw new Error('Extension definition spec.kinds must be an array');
+    }
+  } else if (!hasDependencies) {
     throw new Error('Extension definition missing spec.kinds array');
   }
 
-  if (!def.spec?.interfaceTypes || !Array.isArray(def.spec.interfaceTypes)) {
+  if (def.spec?.interfaceTypes !== undefined) {
+    if (!Array.isArray(def.spec.interfaceTypes)) {
+      throw new Error('Extension definition spec.interfaceTypes must be an array');
+    }
+  } else if (!hasDependencies) {
     throw new Error('Extension definition missing spec.interfaceTypes array');
   }
 
@@ -67,6 +111,53 @@ export function parseExtensionDefinition(
   }
 
   return def as RuntimeConditionsExtensionDefinition;
+}
+
+/**
+ * Resolves an extension and its transitive `spec.dependencies` into topological
+ * base-first order (`[...dependencies, ext]`). Dependencies are looked up in `registry`.
+ * Throws on a missing dependency or a circular dependency.
+ */
+export function resolveExtensionChain(
+  ext: RuntimeConditionsExtensionDefinition,
+  registry: RuntimeConditionsExtensionDefinition[] = [],
+): RuntimeConditionsExtensionDefinition[] {
+  const byId = new Map<string, RuntimeConditionsExtensionDefinition>();
+  for (const candidate of registry) {
+    byId.set(candidate.metadata.id, candidate);
+  }
+  byId.set(ext.metadata.id, ext);
+
+  const ordered: RuntimeConditionsExtensionDefinition[] = [];
+  const visited = new Set<string>();
+  const visiting = new Set<string>();
+
+  // Depth-first post-order: a node is emitted only after all of its dependencies.
+  // `visiting` is the current DFS path (cycle detection); `visited` is fully-emitted nodes.
+  function visit(current: RuntimeConditionsExtensionDefinition, trail: string[]): void {
+    const id = current.metadata.id;
+    if (visited.has(id)) {
+      return;
+    }
+    if (visiting.has(id)) {
+      throw new Error(`Circular extension dependency detected: ${[...trail, id].join(' -> ')}`);
+    }
+
+    visiting.add(id);
+    for (const depId of getExtensionDependencyIds(current)) {
+      const dep = byId.get(depId);
+      if (!dep) {
+        throw new Error(`Missing dependency "${depId}" required by "${id}"`);
+      }
+      visit(dep, [...trail, id]);
+    }
+    visiting.delete(id);
+    visited.add(id);
+    ordered.push(current);
+  }
+
+  visit(ext, []);
+  return ordered;
 }
 
 /**
@@ -438,10 +529,10 @@ export function extractConditionForms(
   const result: ExtractedConditionForm[] = [];
 
   for (const schemaItem of ext.spec.schemas) {
-    const kindObj = ext.spec.kinds.find(
+    const kindObj = (ext.spec.kinds ?? []).find(
       k => k.name === schemaItem.appliesToKind,
     );
-    const ifaceTypeObj = ext.spec.interfaceTypes.find(
+    const ifaceTypeObj = (ext.spec.interfaceTypes ?? []).find(
       i =>
         i.name === schemaItem.appliesToInterfaceType &&
         i.targetKind === schemaItem.appliesToKind,

@@ -44,6 +44,9 @@ export interface ExtensionFieldValue {
   valueDescriptions?: Record<string, string>;
 }
 
+/** A dependency on another extension, by bare ID or `{ id, version? }`. */
+export type ExtensionDependency = string | { id: string; version?: string };
+
 export interface ExtensionSchemaItem {
   id: string;
   appliesToKind: string;
@@ -57,8 +60,11 @@ export interface RuntimeConditionsExtensionDefinition {
   kind: 'RuntimeConditionsExtensionDefinition';
   metadata: ExtensionMetadata;
   spec: {
-    kinds: ExtensionKind[];
-    interfaceTypes: ExtensionInterfaceType[];
+    dependencies?: ExtensionDependency[];
+    /** May be omitted by additive extensions that declare `dependencies`. */
+    kinds?: ExtensionKind[];
+    /** May be omitted by additive extensions that declare `dependencies`. */
+    interfaceTypes?: ExtensionInterfaceType[];
     conditionFields?: ExtensionConditionField[];
     interfaceFields?: ExtensionInterfaceField[];
     fieldValues?: ExtensionFieldValue[];
