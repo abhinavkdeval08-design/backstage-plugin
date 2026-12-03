@@ -1,0 +1,91 @@
+name: Publish to npm
+
+# Publishes the frontend and backend plugin packages at the version in their
+# package.json files, the same way the extensions repository publishes its
+# TypeScript bindings. Run it by hand from main; dry_run builds and checks
+# without publishing. See scripts/publish-npm.mjs and docs/releases.md.
+#
+# A package's first release is staged with the NPM_STAGE_TOKEN secret, a
+# stage-only token, and a maintainer approves it on npmjs.com. Later releases
+# use npm trusted publishing: npm accepts this workflow file's OIDC identity,
+# so no token is needed. Renaming this file breaks that trust.
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Build and check both packages without publishing anything'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-npm
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      # The tag and GitHub release for a published version.
+      contents: write
+      # npm trusted publishing.
+      id-token: write
+    env:
+      EXECUTE: ${{ !inputs.dry_run }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js for npm trusted publishing
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+
+      # npm stage publish needs npm 11.15.0 or later.
+      - name: Install npm with staged publishing
+        run: npm install --global npm@11.15.0
+
+      - name: Test the publish script
+        run: node --test scripts/
+
+      - name: Build and check both packages, then publish or stage them
+        id: publish
+        env:
+          NPM_STAGE_TOKEN: ${{ secrets.NPM_STAGE_TOKEN }}
+        run: |
+          if [[ "$EXECUTE" == true ]]; then
+            node scripts/publish-npm.mjs --execute
+          else
+            node scripts/publish-npm.mjs
+          fi
+
+      - name: Generate the OpenAPI specification
+        if: steps.publish.outputs.released == 'true'
+        env:
+          VERSION: ${{ steps.publish.outputs.version }}
+        run: |
+          cd backend
+          # npm ci again: the backend was skipped when only the frontend had a new version.
+          npm ci
+          npm run openapi:generate -- "$VERSION"
+
+      - name: Tag the release and create the GitHub release
+        if: steps.publish.outputs.released == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.publish.outputs.version }}
+        run: |
+          set -euo pipefail
+          if gh release view "v$VERSION" > /dev/null 2>&1; then
+            echo "Release v$VERSION already exists."
+            exit 0
+          fi
+          gh release create "v$VERSION" backend/dist/openapi.yaml --target "$GITHUB_SHA" --generate-notes
