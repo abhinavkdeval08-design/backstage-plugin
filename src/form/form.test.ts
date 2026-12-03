@@ -1,6 +1,8 @@
 import {
   extractConditionForms,
   formatFieldLabel,
+  parseExtensionDefinition,
+  resolveExtensionChain,
 } from './catalog';
 import type { JSONSchema7 } from 'json-schema';
 import {
@@ -576,5 +578,71 @@ describe('Map values, nullable types, $ref interface, variant paths', () => {
     expect(body?.variants?.[2].itemDescriptor?.recursiveRef).toBe('#/$defs/simpleSchema');
     expect(body?.variants?.[1].mapValueDescriptor?.isRecursiveRef).toBe(true);
     expect(body?.variants?.[1].mapValueDescriptor?.recursiveRef).toBe('#/$defs/simpleSchema');
+  });
+});
+
+describe('spec.dependencies parsing & chain resolution', () => {
+  const additiveExt: RuntimeConditionsExtensionDefinition = {
+    apiVersion: 'runtimeconditions.io/v1alpha1',
+    kind: 'RuntimeConditionsExtensionDefinition',
+    metadata: { id: 'additive-ext' },
+    spec: { dependencies: ['base-ext'], schemas: [] },
+  };
+
+  it('parses additive extensions that declare spec.dependencies without spec.kinds or spec.interfaceTypes', () => {
+    const parsed = parseExtensionDefinition(additiveExt);
+    expect(parsed.metadata.id).toBe('additive-ext');
+    expect(parsed.spec.kinds).toBeUndefined();
+    expect(parsed.spec.interfaceTypes).toBeUndefined();
+    expect(parsed.spec.dependencies).toHaveLength(1);
+  });
+
+  it('rejects standalone extensions missing spec.kinds when spec.dependencies is omitted', () => {
+    expect(() =>
+      parseExtensionDefinition({
+        apiVersion: 'runtimeconditions.io/v1alpha1',
+        kind: 'RuntimeConditionsExtensionDefinition',
+        metadata: { id: 'bad-ext' },
+        spec: { schemas: [] },
+      }),
+    ).toThrow('Extension definition missing spec.kinds array');
+  });
+
+  it('resolves transitive chains base-first and detects cycles or missing deps', () => {
+    const baseExt = mkExt({ type: 'object' });
+    baseExt.metadata.id = 'ext-a';
+    const midExt: RuntimeConditionsExtensionDefinition = {
+      apiVersion: 'runtimeconditions.io/v1alpha1',
+      kind: 'RuntimeConditionsExtensionDefinition',
+      metadata: { id: 'ext-b' },
+      spec: { dependencies: [{ id: 'ext-a', version: '0.1.0' }], schemas: [] },
+    };
+    const leafExt: RuntimeConditionsExtensionDefinition = {
+      apiVersion: 'runtimeconditions.io/v1alpha1',
+      kind: 'RuntimeConditionsExtensionDefinition',
+      metadata: { id: 'ext-c' },
+      spec: { dependencies: ['ext-b'], schemas: [] },
+    };
+
+    const chain = resolveExtensionChain(leafExt, [midExt, baseExt]);
+    expect(chain.map(e => e.metadata.id)).toEqual(['ext-a', 'ext-b', 'ext-c']);
+
+    expect(() => resolveExtensionChain(leafExt, [midExt])).toThrow(
+      'Missing dependency "ext-a" required by "ext-b"',
+    );
+
+    const cyclicA: RuntimeConditionsExtensionDefinition = {
+      ...midExt,
+      metadata: { id: 'cyc-a' },
+      spec: { dependencies: ['cyc-b'], schemas: [] },
+    };
+    const cyclicB: RuntimeConditionsExtensionDefinition = {
+      ...midExt,
+      metadata: { id: 'cyc-b' },
+      spec: { dependencies: ['cyc-a'], schemas: [] },
+    };
+    expect(() => resolveExtensionChain(cyclicA, [cyclicB])).toThrow(
+      'Circular extension dependency detected: cyc-a -> cyc-b -> cyc-a',
+    );
   });
 });
