@@ -49,8 +49,9 @@ export type ExtensionDependency = string | { id: string; version?: string };
 
 export interface ExtensionSchemaItem {
   id: string;
-  appliesToKind: string;
-  appliesToInterfaceType: string;
+  /** Omit both `appliesTo*` fields for a shared (unscoped) schema that applies to every target. */
+  appliesToKind?: string;
+  appliesToInterfaceType?: string;
   description?: string;
   schema: JSONSchema7;
 }
@@ -110,12 +111,16 @@ export interface ConditionalRule {
 
 export interface ExtractedConditionForm {
   extensionId: string;
+  /** Ordered extension IDs that contributed to this form (base extension -> additive extensions). */
+  appliedExtensionIds?: string[];
   version?: string;
   kind: string;
   kindDescription?: string;
   interfaceType: string;
   interfaceTypeDescription?: string;
   schemaId: string;
+  /** Ordered schema IDs merged into this form when multiple schemas apply. */
+  schemaIds?: string[];
   fields: FormFieldDescriptor[];
   conditionalRules: ConditionalRule[];
 }
