@@ -54,7 +54,7 @@ jobs:
         run: npm install --global npm@11.15.0
 
       - name: Test the publish script
-        run: node --test scripts/
+        run: node --test scripts/publish-npm.test.mjs
 
       - name: Build and check both packages, then publish or stage them
         id: publish
