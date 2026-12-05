@@ -1,6 +1,13 @@
 {
   "name": "@runtimeconditions/plugin-runtime-conditions",
   "version": "0.1.0",
+  "description": "Backstage plugin that shows a Component's Runtime Conditions Profiles: what the workload needs at runtime, in each cluster, and which resources fulfill each need.",
+  "keywords": [
+    "backstage",
+    "backstage-plugin",
+    "runtime-conditions",
+    "platform-engineering"
+  ],
   "license": "MIT",
   "repository": {
     "type": "git",

@@ -1,6 +1,14 @@
 {
   "name": "@runtimeconditions/plugin-runtime-conditions-backend",
   "version": "0.1.0",
+  "description": "Backstage backend plugin for Runtime Conditions. Platform adapters report here which resources fulfill a workload's conditions, and the frontend plugin shows them.",
+  "keywords": [
+    "backstage",
+    "backstage-plugin",
+    "backstage-backend-plugin",
+    "runtime-conditions",
+    "platform-engineering"
+  ],
   "license": "MIT",
   "repository": {
     "type": "git",
