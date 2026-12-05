@@ -27,7 +27,7 @@ the same version, the way the extensions repository publishes its bindings.
 | The version is already there | Skips it. |
 | Anything else | Publishes through npm trusted publishing. No token is used. |
 
-The logic is in `scripts/publish-npm.mjs`, tested with `node --test scripts/`.
+The logic is in `scripts/publish-npm.mjs`, tested with `node --test scripts/publish-npm.test.mjs`.
 
 ## One-time setup
 

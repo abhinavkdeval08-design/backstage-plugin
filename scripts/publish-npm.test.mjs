@@ -1,4 +1,4 @@
-// Run with: node --test scripts/
+// Run with: node --test scripts/publish-npm.test.mjs
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

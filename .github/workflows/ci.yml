@@ -31,4 +31,4 @@ jobs:
       - run: npm run build
       - name: Test the publish script
         if: matrix.dir == '.'
-        run: node --test scripts/
+        run: node --test scripts/publish-npm.test.mjs
