@@ -374,30 +374,35 @@ function buildEnumOptions(
     return undefined;
   }
 
-  // Match on the canonical dotted path first; keep the bare-name check for top-level paths
-  // (`interface.<name>` or `<name>`) for backward compatibility with the original flat lookup,
-  // while preventing nested leaves from inheriting a top-level entry with the same property name.
-  // Merge matching entries in base-to-additive order so additive extensions can override/enrich.
+  // Collect `valueDescriptions` for this enum from the `fieldValues` entries of the resolved
+  // extension chain (`ctx.fieldValues` is ordered base -> additive). An entry only counts when it
+  // targets the same (kind, interfaceType) as the form being built and documents some values.
+  // `Object.assign` means a later entry overwrites an earlier one for the same enum value, so
+  // additive extensions can override or enrich what a base extension documented.
   const isTopLevel = path === `interface.${name}` || path === name;
+  const entriesForTarget = ctx.fieldValues.filter(
+    fv =>
+      fv.targetKind === ctx.targetKind && fv.targetType === ctx.targetType && fv.valueDescriptions,
+  );
   const mergedDescriptions: Record<string, string> = {};
-  for (const fv of ctx.fieldValues) {
-    if (
-      fv.targetKind === ctx.targetKind &&
-      fv.targetType === ctx.targetType &&
-      isTopLevel &&
-      fv.field === name &&
-      fv.valueDescriptions
-    ) {
-      Object.assign(mergedDescriptions, fv.valueDescriptions);
+
+  // Pass 1 (legacy): for a top-level property, also accept entries that use the bare property
+  // name as `field` (e.g. `field: "method"` instead of `field: "interface.method"`). This keeps
+  // the original flat lookup working. Nested leaves skip this pass so they never inherit the
+  // description of a top-level property that happens to share their name.
+  if (isTopLevel) {
+    for (const fv of entriesForTarget) {
+      if (fv.field === name) {
+        Object.assign(mergedDescriptions, fv.valueDescriptions);
+      }
     }
   }
-  for (const fv of ctx.fieldValues) {
-    if (
-      fv.targetKind === ctx.targetKind &&
-      fv.targetType === ctx.targetType &&
-      fv.field === path &&
-      fv.valueDescriptions
-    ) {
+
+  // Pass 2 (canonical): entries whose `field` is this field's exact dotted path (e.g.
+  // `interface.method` or `configuration.env[].property`). It runs after pass 1, so an
+  // exact-path entry wins over a bare-name entry when both document the same value.
+  for (const fv of entriesForTarget) {
+    if (fv.field === path) {
       Object.assign(mergedDescriptions, fv.valueDescriptions);
     }
   }

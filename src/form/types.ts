@@ -49,7 +49,11 @@ export type ExtensionDependency = string | { id: string; version?: string };
 
 export interface ExtensionSchemaItem {
   id: string;
-  /** Omit both `appliesTo*` fields for a shared (unscoped) schema that applies to every target. */
+  /**
+   * Optional scope fields. The extension spec (sixth draft, section 6.4) defines both as optional:
+   * "Omitted scope fields do not restrict applicability", so a schema with neither applies to
+   * every Condition.
+   */
   appliesToKind?: string;
   appliesToInterfaceType?: string;
   description?: string;
