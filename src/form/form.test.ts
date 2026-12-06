@@ -646,3 +646,516 @@ describe('spec.dependencies parsing & chain resolution', () => {
     );
   });
 });
+
+const sampleCommonIntegrationsExtension: RuntimeConditionsExtensionDefinition = {
+  apiVersion: 'runtimeconditions.io/v1alpha1',
+  kind: 'RuntimeConditionsExtensionDefinition',
+  metadata: {
+    id: 'https://runtimeconditions.io/extensions/rc/common-integrations/v1alpha4/runtimeconditions.extension.yaml',
+    version: 'v1alpha4',
+    description: 'Common integrations',
+  },
+  spec: {
+    kinds: [
+      { name: 'api', description: 'Network API calls' },
+      { name: 'cache', description: 'Key/value cache' },
+    ],
+    interfaceTypes: [
+      { name: 'http', targetKind: 'api', description: 'HTTP API' },
+      { name: 'webhook', targetKind: 'api', description: 'Webhook delivery' },
+      { name: 'key_value', targetKind: 'cache', description: 'Key/value store' },
+    ],
+    schemas: [
+      {
+        id: 'api-http-interface',
+        appliesToKind: 'api',
+        appliesToInterfaceType: 'http',
+        schema: sampleApiHttpExtension.spec.schemas[0].schema,
+      },
+      {
+        id: 'api-webhook-interface',
+        appliesToKind: 'api',
+        appliesToInterfaceType: 'webhook',
+        schema: {
+          type: 'object',
+          required: ['kind', 'interface'],
+          properties: {
+            kind: { const: 'api' },
+            interface: {
+              type: 'object',
+              required: ['type'],
+              properties: {
+                type: { const: 'webhook' },
+                endpoint: { type: 'string' },
+              },
+            },
+          },
+        },
+      },
+      {
+        id: 'cache-key-value-interface',
+        appliesToKind: 'cache',
+        appliesToInterfaceType: 'key_value',
+        schema: {
+          type: 'object',
+          required: ['kind', 'interface'],
+          properties: {
+            kind: { const: 'cache' },
+            interface: {
+              type: 'object',
+              required: ['type'],
+              properties: {
+                type: { const: 'key_value' },
+                engine: { enum: ['redis', 'memcached'] },
+              },
+            },
+          },
+        },
+      },
+    ],
+  },
+};
+
+const sampleEnvConfigurationExtension: RuntimeConditionsExtensionDefinition = {
+  apiVersion: 'runtimeconditions.io/v1alpha1',
+  kind: 'RuntimeConditionsExtensionDefinition',
+  metadata: {
+    id: 'https://runtimeconditions.io/extensions/rc/env-configuration/v1alpha4/runtimeconditions.extension.yaml',
+    version: 'v1alpha4',
+    description: 'Environment configuration for common integrations',
+  },
+  spec: {
+    dependencies: [
+      'https://runtimeconditions.io/extensions/rc/common-integrations/v1alpha4/runtimeconditions.extension.yaml',
+    ],
+    conditionFields: [
+      {
+        name: 'configuration',
+        appliesToKinds: ['api'],
+        appliesToInterfaceTypes: ['http'],
+        description: 'HTTP API connection environment variables.',
+      },
+      {
+        name: 'configuration',
+        appliesToKinds: ['cache'],
+        appliesToInterfaceTypes: ['key_value'],
+        description: 'Cache connection environment variables.',
+      },
+    ],
+    fieldValues: [
+      {
+        field: 'configuration.env[].property',
+        targetKind: 'api',
+        targetType: 'http',
+        values: ['url', 'baseUrl', 'token'],
+        valueDescriptions: {
+          url: 'A full connection URL.',
+          baseUrl: 'The base URL for HTTP paths.',
+          token: 'Bearer token or API key.',
+        },
+      },
+      {
+        field: 'configuration.alternatives[].env[].property',
+        targetKind: 'api',
+        targetType: 'http',
+        values: ['url', 'baseUrl', 'token'],
+        valueDescriptions: {
+          baseUrl: 'The base URL for HTTP paths.',
+        },
+      },
+      {
+        field: 'configuration.env[].property',
+        targetKind: 'cache',
+        targetType: 'key_value',
+        values: ['url', 'database', 'token'],
+        valueDescriptions: {
+          database: 'Redis logical database number.',
+        },
+      },
+    ],
+    schemas: [
+      {
+        id: 'configuration-shape',
+        description: 'Validates the environment configuration field shape.',
+        schema: {
+          type: 'object',
+          properties: {
+            configuration: {
+              type: 'object',
+              description: 'Give either env or alternatives.',
+              oneOf: [
+                {
+                  required: ['env'],
+                  properties: {
+                    env: { $ref: '#/$defs/envList' },
+                  },
+                },
+                {
+                  required: ['alternatives'],
+                  properties: {
+                    alternatives: {
+                      type: 'array',
+                      items: {
+                        type: 'object',
+                        required: ['env'],
+                        properties: {
+                          env: { $ref: '#/$defs/envList' },
+                        },
+                      },
+                    },
+                  },
+                },
+              ],
+            },
+          },
+          $defs: {
+            envList: {
+              type: 'array',
+              items: { $ref: '#/$defs/envInput' },
+            },
+            envInput: {
+              type: 'object',
+              required: ['property', 'name'],
+              properties: {
+                property: {
+                  type: 'string',
+                  description: 'Connection detail carried by the env var.',
+                },
+                name: {
+                  type: 'string',
+                  pattern: '^[A-Za-z_][A-Za-z0-9_]*$',
+                  description: 'Environment variable name.',
+                },
+                sensitive: { type: 'boolean' },
+                required: { type: 'boolean' },
+              },
+            },
+          },
+        },
+      },
+      {
+        id: 'configuration-properties-api-http',
+        appliesToKind: 'api',
+        appliesToInterfaceType: 'http',
+        schema: {
+          type: 'object',
+          properties: {
+            configuration: { $ref: '#/$defs/configuration' },
+          },
+          $defs: {
+            allowedProperty: {
+              enum: ['url', 'baseUrl', 'token'],
+            },
+            configuration: {
+              type: 'object',
+              properties: {
+                env: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    properties: {
+                      property: { $ref: '#/$defs/allowedProperty' },
+                    },
+                  },
+                },
+                alternatives: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    properties: {
+                      env: {
+                        type: 'array',
+                        items: {
+                          type: 'object',
+                          properties: {
+                            property: { $ref: '#/$defs/allowedProperty' },
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      {
+        id: 'configuration-properties-cache-key-value',
+        appliesToKind: 'cache',
+        appliesToInterfaceType: 'key_value',
+        schema: {
+          type: 'object',
+          properties: {
+            configuration: { $ref: '#/$defs/configuration' },
+          },
+          $defs: {
+            allowedProperty: {
+              enum: ['url', 'database', 'token'],
+            },
+            configuration: {
+              type: 'object',
+              properties: {
+                env: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    properties: {
+                      property: { $ref: '#/$defs/allowedProperty' },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    ],
+  },
+};
+
+describe('Chained extension composition', () => {
+  it('composes env-configuration onto common-integrations (order-independent and via registry)', () => {
+    const formsFromArray = extractConditionForms([
+      sampleEnvConfigurationExtension,
+      sampleCommonIntegrationsExtension,
+    ]);
+    const formsFromRegistry = extractConditionForms(sampleEnvConfigurationExtension, [
+      sampleCommonIntegrationsExtension,
+    ]);
+
+    expect(formsFromArray).toEqual(formsFromRegistry);
+    expect(formsFromArray).toHaveLength(3);
+
+    const httpForm = formsFromArray.find(
+      f => f.kind === 'api' && f.interfaceType === 'http',
+    );
+    expect(httpForm).toBeDefined();
+    expect(httpForm?.extensionId).toBe(sampleCommonIntegrationsExtension.metadata.id);
+    expect(httpForm?.appliedExtensionIds).toEqual([
+      sampleCommonIntegrationsExtension.metadata.id,
+      sampleEnvConfigurationExtension.metadata.id,
+    ]);
+    expect(httpForm?.schemaIds).toEqual([
+      'api-http-interface',
+      'configuration-shape',
+      'configuration-properties-api-http',
+    ]);
+
+    // Base interface fields remain intact
+    expect(httpForm?.fields.find(f => f.name === 'spec')?.type).toBe('object');
+    expect(httpForm?.fields.find(f => f.name === 'operations')?.type).toBe('array');
+
+    // Additive condition field combines unscoped shape (oneOf variants + envInput rules)
+    // with per-(kind, interfaceType) allowedProperty enums and fieldValues descriptions.
+    const configField = httpForm?.fields.find(f => f.name === 'configuration');
+    expect(configField?.location).toBe('condition');
+    expect(configField?.description).toBe('HTTP API connection environment variables.');
+    expect(configField?.variants).toHaveLength(2);
+
+    const envItems = configField?.variants?.[0].children?.find(c => c.name === 'env')
+      ?.itemDescriptor?.children;
+    expect(envItems?.find(c => c.name === 'name')?.pattern).toBe('^[A-Za-z_][A-Za-z0-9_]*$');
+    expect(envItems?.find(c => c.name === 'name')?.required).toBe(true);
+    expect(envItems?.find(c => c.name === 'sensitive')?.type).toBe('boolean');
+
+    const httpProp = envItems?.find(c => c.name === 'property');
+    expect(httpProp?.type).toBe('enum');
+    expect(httpProp?.enumOptions?.map(o => o.value)).toEqual(['url', 'baseUrl', 'token']);
+    expect(httpProp?.enumOptions?.find(o => o.value === 'baseUrl')?.description).toBe(
+      'The base URL for HTTP paths.',
+    );
+
+    const altEnvItems = configField?.variants?.[1].children
+      ?.find(c => c.name === 'alternatives')
+      ?.itemDescriptor?.children?.find(c => c.name === 'env')
+      ?.itemDescriptor?.children;
+    const altHttpProp = altEnvItems?.find(c => c.name === 'property');
+    expect(altHttpProp?.type).toBe('enum');
+    expect(altHttpProp?.enumOptions?.find(o => o.value === 'baseUrl')?.description).toBe(
+      'The base URL for HTTP paths.',
+    );
+
+    // Separate target scope (`cache` / `key_value`) receives its own enum & descriptions
+    const cacheForm = formsFromArray.find(
+      f => f.kind === 'cache' && f.interfaceType === 'key_value',
+    );
+    const cacheConfig = cacheForm?.fields.find(f => f.name === 'configuration');
+    expect(cacheConfig?.description).toBe('Cache connection environment variables.');
+    const cacheProp = cacheConfig?.variants?.[0].children
+      ?.find(c => c.name === 'env')
+      ?.itemDescriptor?.children?.find(c => c.name === 'property');
+    expect(cacheProp?.enumOptions?.map(o => o.value)).toEqual(['url', 'database', 'token']);
+    expect(cacheProp?.enumOptions?.find(o => o.value === 'database')?.description).toBe(
+      'Redis logical database number.',
+    );
+
+    // Out-of-scope (`api` / `webhook`) does NOT get `configuration` leaked from unscoped shape
+    const webhookForm = formsFromArray.find(
+      f => f.kind === 'api' && f.interfaceType === 'webhook',
+    );
+    expect(webhookForm?.appliedExtensionIds).toEqual([
+      sampleCommonIntegrationsExtension.metadata.id,
+    ]);
+    expect(webhookForm?.fields.find(f => f.name === 'configuration')).toBeUndefined();
+  });
+
+  it('prefers specific/additive conditionFields and fieldValues while preserving base enum valueDescriptions', () => {
+    const baseExt: RuntimeConditionsExtensionDefinition = {
+      apiVersion: 'runtimeconditions.io/v1alpha1',
+      kind: 'RuntimeConditionsExtensionDefinition',
+      metadata: { id: 'base-ext', version: '0.1.0' },
+      spec: {
+        kinds: [{ name: 'api' }],
+        interfaceTypes: [{ name: 'http', targetKind: 'api' }],
+        conditionFields: [
+          { name: 'mode', description: 'Generic base mode.' },
+        ],
+        fieldValues: [
+          {
+            field: 'mode',
+            targetKind: 'api',
+            targetType: 'http',
+            values: ['fast', 'safe'],
+            valueDescriptions: { fast: 'Low latency.', safe: 'Strict checks.' },
+          },
+        ],
+        schemas: [
+          {
+            id: 'base-http',
+            appliesToKind: 'api',
+            appliesToInterfaceType: 'http',
+            schema: {
+              type: 'object',
+              required: ['kind', 'interface'],
+              properties: {
+                kind: { const: 'api' },
+                interface: { type: 'object', properties: { type: { const: 'http' } } },
+                mode: { enum: ['fast', 'safe'] },
+              },
+            },
+          },
+        ],
+      },
+    };
+
+    const additiveExt: RuntimeConditionsExtensionDefinition = {
+      apiVersion: 'runtimeconditions.io/v1alpha1',
+      kind: 'RuntimeConditionsExtensionDefinition',
+      metadata: { id: 'add-ext', version: '0.1.0' },
+      spec: {
+        dependencies: ['base-ext'],
+        conditionFields: [
+          {
+            name: 'mode',
+            appliesToKinds: ['api'],
+            appliesToInterfaceTypes: ['http'],
+            description: 'HTTP-specific mode override.',
+          },
+        ],
+        fieldValues: [
+          {
+            field: 'mode',
+            targetKind: 'api',
+            targetType: 'http',
+            values: ['safe'],
+            valueDescriptions: {},
+          },
+        ],
+        schemas: [
+          {
+            id: 'add-http-mode',
+            appliesToKind: 'api',
+            appliesToInterfaceType: 'http',
+            schema: {
+              type: 'object',
+              properties: {
+                mode: { enum: ['safe'] },
+              },
+            },
+          },
+        ],
+      },
+    };
+
+    const [form] = extractConditionForms(additiveExt, [baseExt]);
+    const modeField = form.fields.find(f => f.name === 'mode');
+    expect(modeField?.description).toBe('HTTP-specific mode override.');
+
+    // Narrowed enum keeps base valueDescriptions when incoming does not repeat them
+    expect(modeField?.enumOptions).toEqual([
+      { value: 'safe', label: 'Safe', description: 'Strict checks.' },
+    ]);
+  });
+
+  it('keeps extra incoming oneOf variants when merging two schemas for the same target', () => {
+    const mk = (id: string, variants: object[], deps?: string[]): RuntimeConditionsExtensionDefinition => ({
+      apiVersion: 'runtimeconditions.io/v1alpha1',
+      kind: 'RuntimeConditionsExtensionDefinition',
+      metadata: { id: `ext-${id}`, version: '0.1.0' },
+      spec: {
+        ...(deps ? { dependencies: deps } : { kinds: [{ name: 'k' }], interfaceTypes: [{ name: 't', targetKind: 'k' }] }),
+        schemas: [
+          {
+            id,
+            appliesToKind: 'k',
+            appliesToInterfaceType: 't',
+            schema: {
+              type: 'object',
+              properties: { cfg: { type: 'object', oneOf: variants } },
+            } as RuntimeConditionsExtensionDefinition['spec']['schemas'][number]['schema'],
+          },
+        ],
+      },
+    });
+    const base = mk('s1', [{ required: ['a'], properties: { a: { type: 'string' } } }]);
+    const add = mk(
+      's2',
+      [
+        { required: ['a'], properties: { a: { type: 'string' } } },
+        { required: ['b'], properties: { b: { type: 'string' } } },
+      ],
+      ['ext-s1'],
+    );
+
+    const [form] = extractConditionForms(add, [base]);
+    expect(form.fields.find(f => f.name === 'cfg')?.variants).toHaveLength(2);
+  });
+
+  it('still emits a form (with a schemaId) when no schema contributes any fields', () => {
+    const ext: RuntimeConditionsExtensionDefinition = {
+      apiVersion: 'runtimeconditions.io/v1alpha1',
+      kind: 'RuntimeConditionsExtensionDefinition',
+      metadata: { id: 'empty-ext', version: '0.1.0' },
+      spec: {
+        kinds: [{ name: 'k' }],
+        interfaceTypes: [{ name: 't', targetKind: 'k' }],
+        schemas: [
+          {
+            id: 'empty-schema',
+            appliesToKind: 'k',
+            appliesToInterfaceType: 't',
+            schema: {
+              type: 'object',
+              properties: {
+                kind: { const: 'k' },
+                interface: { type: 'object', properties: { type: { const: 't' } } },
+              },
+            },
+          },
+        ],
+      },
+    };
+
+    const [form] = extractConditionForms(ext);
+    expect(form.schemaId).toBe('empty-schema');
+    expect(form.schemaIds).toEqual([]);
+    expect(form.fields).toEqual([]);
+  });
+
+  it('throws a clear error when extracting an extension whose declared dependency is missing', () => {
+    expect(() => extractConditionForms(sampleEnvConfigurationExtension)).toThrow(
+      'Missing dependency',
+    );
+  });
+});

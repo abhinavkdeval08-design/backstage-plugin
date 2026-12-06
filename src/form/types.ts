@@ -49,8 +49,13 @@ export type ExtensionDependency = string | { id: string; version?: string };
 
 export interface ExtensionSchemaItem {
   id: string;
-  appliesToKind: string;
-  appliesToInterfaceType: string;
+  /**
+   * Optional scope fields. The extension spec (sixth draft, section 6.4) defines both as optional:
+   * "Omitted scope fields do not restrict applicability", so a schema with neither applies to
+   * every Condition.
+   */
+  appliesToKind?: string;
+  appliesToInterfaceType?: string;
   description?: string;
   schema: JSONSchema7;
 }
@@ -110,12 +115,16 @@ export interface ConditionalRule {
 
 export interface ExtractedConditionForm {
   extensionId: string;
+  /** Ordered extension IDs that contributed to this form (base extension -> additive extensions). */
+  appliedExtensionIds?: string[];
   version?: string;
   kind: string;
   kindDescription?: string;
   interfaceType: string;
   interfaceTypeDescription?: string;
   schemaId: string;
+  /** Ordered schema IDs merged into this form when multiple schemas apply. */
+  schemaIds?: string[];
   fields: FormFieldDescriptor[];
   conditionalRules: ConditionalRule[];
 }
