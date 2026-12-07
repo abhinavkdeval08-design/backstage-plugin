@@ -50,14 +50,14 @@ A condition with no reported fulfillment shows `none`. Fulfillment is never infe
 
 ## 3. Report a fulfillment from an adapter
 
-Adapters (platform-side automation) report what fulfills a condition by creating a `Fulfillment` in the same cluster as the profile:
+Adapters (platform-side automation) report what fulfills a condition by creating a `RuntimeConditionsFulfillment` in the profile's namespace:
 
 ```yaml
 apiVersion: runtimeconditions.io/v1alpha1
-kind: Fulfillment
+kind: RuntimeConditionsFulfillment
 metadata:
   name: request-coordinator-available-stock-capability-dev
-  namespace: default   # the profile's namespace, or set spec.profileNamespace
+  namespace: default
 spec:
   profileName: request-coordinator
   condition: available-stock-capability
@@ -66,23 +66,17 @@ spec:
     - kind: CiliumNetworkPolicy
       provider: kubernetes
       reference: applications/request-coordinator-egress
-      componentRef: component:default/inventory-service
-      automation:
-        tool: kratix
-        reference: cnp-promise
 ```
 
-```bash
-kubectl apply -f fulfillment.yaml --context <cluster>
-```
+Apply it per cluster: `kubectl apply -f fulfillment.yaml --context <cluster>`.
 
-The API server checks it against the CRD schema. Each adapter creates its own Fulfillment, so several adapters can report on the same condition and environment without overwriting each other. Rules, owner references, and the permissions adapters and Backstage need are in [Fulfillments](./fulfillments.md).
+The rules, and the permissions adapters and Backstage need, are in the [CRD repo README](https://github.com/runtimeconditions/runtime-conditions-crd#readme).
 
 ## 4. Check what was reported
 
 ```bash
-kubectl get rcf -A --context <cluster>
-kubectl get rcf -A --field-selector spec.profileName=request-coordinator --context <cluster>
+kubectl get runtimeconditionsfulfillments -A --context <cluster>
+kubectl get runtimeconditionsfulfillments -A --field-selector spec.profileName=request-coordinator --context <cluster>
 ```
 
-The Backstage tab shows the same Fulfillments. If it says the CRD is not installed or Backstage is not allowed to list Fulfillments, install chart 0.2.0 or later (after a `helm upgrade`, apply the new CRDs as [Fulfillments](./fulfillments.md) shows) and grant the permissions in [Fulfillments](./fulfillments.md#permissions).
+The Backstage tab shows the same fulfillments. If it says the CRD is not installed or Backstage is not allowed to list them, install chart 0.3.0 or later and grant the permissions, as the [CRD repo README](https://github.com/runtimeconditions/runtime-conditions-crd#readme) shows.

@@ -1,9 +1,7 @@
 # Releases
 
 The plugin is published to npm as `@runtimeconditions/backstage-plugin`, the
-way the extensions repository publishes its bindings. It is the only package:
-fulfillments are read from the `Fulfillment` CRD, so there is no backend
-plugin.
+way the extensions repository publishes its bindings.
 
 ## Releasing a version
 
