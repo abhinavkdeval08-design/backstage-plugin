@@ -11,7 +11,7 @@ import {
   ResponseErrorPanel,
 } from '@backstage/core-components';
 import { deploymentsForEntity, fetchAllProfiles, RuntimeConditionsProfile } from '../profiles';
-import { fetchFulfillments, Fulfillment } from '../fulfillments';
+import { fetchFulfillments, RuntimeConditionsFulfillment } from '../fulfillments';
 
 interface ConditionRow {
   name?: string;
@@ -19,7 +19,7 @@ interface ConditionRow {
   interfaceType: string;
   optional: string;
   fulfillmentCount: string;
-  fulfillments: Fulfillment[];
+  fulfillments: RuntimeConditionsFulfillment[];
 }
 
 interface ResourceRow {
@@ -64,12 +64,12 @@ const ProfileCard = ({
     [kubernetesApi, cluster, profile.metadata.namespace, profile.metadata.name],
   );
   const problem = error
-    ? `Could not list Fulfillments in ${cluster}: ${error.message}`
+    ? `Could not list RuntimeConditionsFulfillments in ${cluster}: ${error.message}`
     : value?.problem;
   const fulfillments = value?.fulfillments ?? [];
 
   const data: ConditionRow[] = profile.conditions.map(condition => {
-    // Only a named Condition can be reported in a Fulfillment.
+    // Only a named condition can be reported in a fulfillment.
     const conditionFulfillments = condition.name
       ? fulfillments.filter(f => f.spec.condition === condition.name)
       : [];

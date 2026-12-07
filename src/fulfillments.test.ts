@@ -1,9 +1,9 @@
 import type { KubernetesApi } from '@backstage/plugin-kubernetes-react';
 import {
   fetchFulfillments,
-  Fulfillment,
   fulfillmentsPath,
   refersTo,
+  RuntimeConditionsFulfillment,
 } from './fulfillments';
 import { RuntimeConditionsProfile } from './profiles';
 
@@ -17,8 +17,8 @@ const profile: RuntimeConditionsProfile = {
 function fulfillment(
   name: string,
   namespace: string,
-  spec: Partial<Fulfillment['spec']> = {},
-): Fulfillment {
+  spec: Partial<RuntimeConditionsFulfillment['spec']> = {},
+): RuntimeConditionsFulfillment {
   return {
     metadata: { name, namespace },
     spec: {
@@ -60,17 +60,17 @@ function jsonResponse(body: unknown, status = 200): Response {
 describe('fulfillmentsPath', () => {
   it('asks the cluster to filter by profile name with a field selector', () => {
     expect(fulfillmentsPath('request-coordinator')).toBe(
-      '/apis/runtimeconditions.io/v1alpha1/fulfillments?fieldSelector=spec.profileName%3Drequest-coordinator',
+      '/apis/runtimeconditions.io/v1alpha1/runtimeconditionsfulfillments?fieldSelector=spec.profileName%3Drequest-coordinator',
     );
   });
 });
 
 describe('refersTo', () => {
-  it('matches a Fulfillment in the profile namespace', () => {
+  it('matches a fulfillment in the profile namespace', () => {
     expect(refersTo(fulfillment('a', 'applications'), profile)).toBe(true);
   });
 
-  it('matches a Fulfillment in another namespace that names the profile namespace', () => {
+  it('matches a fulfillment in another namespace that names the profile namespace', () => {
     expect(
       refersTo(fulfillment('a', 'platform', { profileNamespace: 'applications' }), profile),
     ).toBe(true);
@@ -91,7 +91,7 @@ describe('refersTo', () => {
 });
 
 describe('fetchFulfillments', () => {
-  it('lists Fulfillments from the cluster the profile was found in and keeps those that refer to it', async () => {
+  it('lists fulfillments from the cluster the profile was found in and keeps those that refer to it', async () => {
     const { api, calls } = kubernetesApi(
       jsonResponse({
         items: [
@@ -112,7 +112,7 @@ describe('fetchFulfillments', () => {
     ]);
   });
 
-  it('keeps every resource of a Fulfillment, and the Fulfillments of several adapters for one condition', async () => {
+  it('keeps every resource of a fulfillment, and the fulfillments of several adapters for one condition', async () => {
     const database = fulfillment('request-history-database', 'applications', {
       condition: 'durable-request-history',
       resources: [
@@ -147,7 +147,7 @@ describe('fetchFulfillments', () => {
     ]);
   });
 
-  it('returns no Fulfillments when the list is empty', async () => {
+  it('returns no fulfillments when the list is empty', async () => {
     const { api } = kubernetesApi(jsonResponse({ items: [] }));
     expect(await fetchFulfillments(api, 'dev-cluster', profile)).toEqual({ fulfillments: [] });
   });
@@ -156,13 +156,13 @@ describe('fetchFulfillments', () => {
     const { api } = kubernetesApi(jsonResponse({}, 404));
     const result = await fetchFulfillments(api, 'dev-cluster', profile);
     expect(result.fulfillments).toEqual([]);
-    expect(result.problem).toMatch(/Fulfillment CRD is not installed in dev-cluster/);
+    expect(result.problem).toMatch(/RuntimeConditionsFulfillment CRD is not installed in dev-cluster/);
   });
 
   it('explains missing permissions', async () => {
     const { api } = kubernetesApi(jsonResponse({}, 403));
     const result = await fetchFulfillments(api, 'dev-cluster', profile);
-    expect(result.problem).toMatch(/not allowed to list Fulfillments in dev-cluster/);
+    expect(result.problem).toMatch(/not allowed to list RuntimeConditionsFulfillments in dev-cluster/);
   });
 
   it('reports any other failure with its status', async () => {
