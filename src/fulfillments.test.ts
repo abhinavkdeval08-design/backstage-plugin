@@ -112,6 +112,41 @@ describe('fetchFulfillments', () => {
     ]);
   });
 
+  it('keeps every resource of a Fulfillment, and the Fulfillments of several adapters for one condition', async () => {
+    const database = fulfillment('request-history-database', 'applications', {
+      condition: 'durable-request-history',
+      resources: [
+        { kind: 'Deployment', provider: 'kubernetes', reference: 'applications/postgres' },
+        {
+          kind: 'CiliumNetworkPolicy',
+          provider: 'kubernetes',
+          reference: 'applications/postgres-ingress',
+        },
+        {
+          kind: 'Secret',
+          provider: 'kubernetes',
+          reference: 'applications/postgres-credentials',
+          automation: { tool: 'kratix', reference: 'postgres-promise' },
+        },
+      ],
+    });
+    const certificate = fulfillment('request-history-certificate', 'applications', {
+      condition: 'durable-request-history',
+      resources: [
+        { kind: 'Certificate', provider: 'kubernetes', reference: 'applications/postgres-tls' },
+      ],
+    });
+    const { api } = kubernetesApi(jsonResponse({ items: [database, certificate] }));
+    const result = await fetchFulfillments(api, 'dev-cluster', profile);
+    expect(result.fulfillments).toEqual([database, certificate]);
+    expect(result.fulfillments.flatMap(f => f.spec.resources.map(r => r.kind))).toEqual([
+      'Deployment',
+      'CiliumNetworkPolicy',
+      'Secret',
+      'Certificate',
+    ]);
+  });
+
   it('returns no Fulfillments when the list is empty', async () => {
     const { api } = kubernetesApi(jsonResponse({ items: [] }));
     expect(await fetchFulfillments(api, 'dev-cluster', profile)).toEqual({ fulfillments: [] });
