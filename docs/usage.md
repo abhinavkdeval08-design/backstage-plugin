@@ -10,22 +10,24 @@ kind: RuntimeConditionsProfile
 metadata:
   name: request-coordinator
   namespace: default
-spec:
-  workload:
-    uri: https://github.com/my-org/request-coordinator   # must equal the Component's source-location, minus "url:"
-    version: v1.2.3                                        # optional
-  extensions:
-    - https://runtimeconditions.io/extensions/rc/stock/runtimeconditions.extension.yaml
-  conditions:
-    - name: available-stock-capability
-      kind: Capability
-      interface:
-        type: rest-api
-    - name: datastore
-      kind: Datastore
-      optional: true
-      interface:
-        type: postgres
+workload:
+  uri: https://github.com/my-org/request-coordinator   # must equal the Component's source-location, minus "url:"
+  version: v1.2.3                                        # optional
+extensions:
+  - https://runtimeconditions.io/extensions/rc/common-integrations/v1alpha1/runtimeconditions.extension.yaml
+conditions:
+  - name: available-stock-capability
+    kind: api
+    interface:
+      type: http
+      operations:
+        - method: GET
+          path: /items/{itemId}/availability
+  - name: durable-request-history
+    kind: datastore
+    optional: true
+    interface:
+      type: relational
 ```
 
 Apply it per cluster: `kubectl apply -f profile.yaml -n default --context <cluster>`.
@@ -36,57 +38,45 @@ The plugin strips `url:` and compares to `workload.uri` exactly.
 
 ## 2. See the deployment on the Component page
 
-Open the Component in Backstage, then the **Runtime Conditions** tab. You get one card per cluster where a matching profile exists. Each card shows:
+Open the Component in Backstage, then the **Runtime Conditions** tab. You get one card per matching profile in each cluster. Each card shows:
 
 - the workload URI and cluster,
 - the extensions, linked to their definition in the `runtimeconditions/extensions` repo when they follow the standard URL shape,
 - a conditions table with columns: Name, Kind, Interface, Optional, "Fulfilled in" (N environments, or `none`).
 
-Expanding a condition row shows every reported fulfillment: environment, resource kind, provider, reference, and automation tool. The reference links to the referenced component's Kubernetes tab when `provider: kubernetes` and a `componentRef` was posted.
+Expanding a condition row shows every reported fulfillment: environment, resource kind, provider, reference, and automation tool. The reference links to the referenced component's Kubernetes tab when a resource has `provider: kubernetes` and a `componentRef`.
 
 A condition with no reported fulfillment shows `none`. Fulfillment is never inferred.
 
 ## 3. Report a fulfillment from an adapter
 
-Adapters (platform-side automation) register what fulfills a condition:
+Adapters (platform-side automation) report what fulfills a condition by creating a `RuntimeConditionsFulfillment` in the profile's namespace:
+
+```yaml
+apiVersion: runtimeconditions.io/v1alpha1
+kind: RuntimeConditionsFulfillment
+metadata:
+  name: request-coordinator-available-stock-capability-dev
+  namespace: default
+spec:
+  profileName: request-coordinator
+  condition: available-stock-capability
+  environment: dev
+  resources:
+    - kind: CiliumNetworkPolicy
+      provider: kubernetes
+      reference: applications/request-coordinator-egress
+```
+
+Apply it per cluster: `kubectl apply -f fulfillment.yaml --context <cluster>`.
+
+The rules, and the permissions adapters and Backstage need, are in the [CRD repo README](https://github.com/runtimeconditions/runtime-conditions-crd#readme).
+
+## 4. Check what was reported
 
 ```bash
-curl -X POST $BACKSTAGE_BACKEND/api/runtime-conditions/fulfillments \
-  -H 'Content-Type: application/json' \
-  -d '{
-    "profileName": "request-coordinator",
-    "condition": "available-stock-capability",
-    "environment": "dev",
-    "resources": [
-      {
-        "kind": "CiliumNetworkPolicy",
-        "provider": "kubernetes",
-        "reference": "rc-cilium/applications/request-coordinator-egress",
-        "componentRef": "component:default/inventory-service",
-        "automation": { "tool": "kratix", "reference": "cnp-promise" }
-      }
-    ]
-  }'
+kubectl get runtimeconditionsfulfillments -A --context <cluster>
+kubectl get runtimeconditionsfulfillments -A --field-selector spec.profileName=request-coordinator --context <cluster>
 ```
 
-Rules, enforced by the backend (returns `400` otherwise):
-
-- `profileName`, `condition`, `environment`, and a non-empty `resources` array are required. Each resource needs `kind`, `provider`, `reference`.
-- `resources` is always an array. One condition is typically fulfilled by several resources (e.g. `CiliumNetworkPolicy` plus cert-manager `Certificate`).
-- `reference` is whatever uniquely identifies the resource in its environment: `cluster/namespace/kind/name` for Kubernetes, an ARN for cloud, and so on.
-- `provider` and `automation.tool` are free-form strings, not enums.
-- `componentRef` and `automation` are optional. With `provider: "kubernetes"` and `componentRef: component:default/<name>`, the UI links the reference to that component's Kubernetes tab.
-- POSTs are purely additive. Nothing is keyed or overwritten. Multiple adapters can POST the same profile, condition, and environment concurrently. Resources accumulate.
-
-## 4. Read fulfillments back
-
-```
-GET /api/runtime-conditions/fulfillments?profileName=request-coordinator
-GET /api/runtime-conditions/fulfillments?profileName=request-coordinator&condition=datastore
-```
-
-Both query params are optional filters. The frontend uses the `profileName` form.
-
-## 5. Example adapter
-
-See `runtimeconditions/rc-demos`, path `cilium-policy/adapter`, for a working adapter that reports CiliumNetworkPolicy fulfillments.
+The Backstage tab shows the same fulfillments. If it says the CRD is not installed or Backstage is not allowed to list them, install chart 0.3.0 or later and grant the permissions, as the [CRD repo README](https://github.com/runtimeconditions/runtime-conditions-crd#readme) shows.

@@ -1,11 +1,11 @@
-// Publishes the frontend and backend plugin packages to npm, the same way the
-// extensions repository publishes its TypeScript bindings.
+// Publishes the plugin package to npm, the same way the extensions repository
+// publishes its TypeScript bindings.
 //
 //   node scripts/publish-npm.mjs            dry run: build and check, publish nothing
 //   node scripts/publish-npm.mjs --execute  real run
 //
-// Both packages publish the version in their package.json, which must be the
-// same. For each package:
+// Every package in PACKAGES publishes the version in its package.json, and they
+// must all be the same. For each package:
 //
 // - the version is already on npm: skipped, so running again is safe;
 // - the package is not on npm yet: its first release is staged with the
@@ -16,13 +16,13 @@
 // - otherwise: published through npm trusted publishing (OIDC), with no token.
 //
 // Every package is looked up before anything is published, so a missing token
-// stops the run before it has published only one of the two.
+// stops the run before it has published only some of them.
 
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-export const PACKAGES = ['.', 'backend'];
+export const PACKAGES = ['.'];
 export const STAGE_PLACEHOLDER = '0.0.0-stage';
 export const STAGE_TOKEN = 'NPM_STAGE_TOKEN';
 const WORKFLOW = 'publish-npm.yml';
@@ -42,15 +42,15 @@ export function readPackage(root, dir) {
   return { dir, name: manifest.name, version: manifest.version };
 }
 
-/** The version both packages publish. They must agree, and 0.0.0 is not a release. */
+/** The version the packages publish. They must agree, and 0.0.0 is not a release. */
 export function releaseVersion(packages) {
   const versions = [...new Set(packages.map(item => item.version))];
   if (versions.length !== 1) {
-    throw new Error(`the packages have different versions (${versions.join(', ')}); give both the same version`);
+    throw new Error(`the packages have different versions (${versions.join(', ')}); give them all the same version`);
   }
   const [version] = versions;
   if (!/^\d+\.\d+\.\d+$/.test(version) || version === '0.0.0') {
-    throw new Error(`version ${version} is not a release; set the next version in both package.json files`);
+    throw new Error(`version ${version} is not a release; set the next version in package.json`);
   }
   return version;
 }
