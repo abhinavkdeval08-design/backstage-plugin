@@ -1,5 +1,5 @@
 {
-  "name": "@runtimeconditions/plugin-runtime-conditions",
+  "name": "@runtimeconditions/backstage-plugin",
   "version": "0.1.0",
   "description": "Backstage plugin that shows a Component's Runtime Conditions Profiles: what the workload needs at runtime, in each cluster, and which resources fulfill each need.",
   "keywords": [
