@@ -11,7 +11,7 @@ A `RuntimeConditionsProfile` is a portable, machine-readable list of what one wo
 | **Profile** (`RuntimeConditionsProfile`) | A description of one codebase, independent of where it runs: its `workload.uri`, the `extensions` it uses, and the `conditions` it declares. Each condition has a `kind`, an `interface.type`, and an optional `optional` flag. | A custom resource (`runtimeconditions.io/v1alpha1`) in a cluster. Conceptually it could live anywhere; only the current fetch is Kubernetes. |
 | **Deployment** | One cluster where a matching profile exists. The same profile in dev, prod, and federal means three deployments, shown as three cards on the Component page. | Derived: profile found in cluster X. |
 | **Condition** | A capability the workload needs (e.g. `available-stock-capability`) with an interface contract. | `profile.conditions[]`. |
-| **Fulfillment** | A report from a platform adapter that a condition is satisfied in an environment, and by which concrete resources. Never inferred by the plugin. Only reported. | Stored by the companion backend plugin via `POST /api/runtime-conditions/fulfillments`. |
+| **Fulfillment** | A report from a platform adapter that a condition is satisfied in an environment, and by which concrete resources. Never inferred by the plugin. Only reported. | A `Fulfillment` custom resource (`runtimeconditions.io/v1alpha1`) that the adapter creates in the same cluster as the profile. The plugin only reads it. |
 | **Extension** | A pluggable capability the workload consumes. Extension URLs of the form `https://runtimeconditions.io/extensions/<ns>/<name>/runtimeconditions.extension.yaml` are linked by the UI to their definition in the `runtimeconditions/extensions` repo. | `profile.extensions[]`. |
 
 **Correlation rule (important):** a profile belongs to a Component when the profile's `workload.uri` equals the Component's `backstage.io/source-location` annotation, with the `url:` prefix stripped. Matching is by identity (repo URL), not by Kubernetes labels.
@@ -20,12 +20,25 @@ Profile YAML doesn't have to live in Kubernetes at all. It can just as well live
 
 ## Quickstart
 
-Prerequisites: the Kubernetes plugin configured in your Backstage app with at least one cluster registered, and the CRD `runtimeconditionsprofiles.runtimeconditions.io` installed in each cluster you want scanned. Profiles are listed from every configured cluster through the Kubernetes plugin's proxy API. No per-entity Kubernetes annotation or `kubernetes.customResources` config is needed.
+Prerequisites:
 
-Frontend:
+- The Kubernetes plugin configured in your Backstage app with at least one cluster registered.
+- The Runtime Conditions CRDs installed in each cluster you want scanned (chart 0.2.0 or later, Kubernetes 1.33 or later):
+
+  ```
+  helm install runtime-conditions-crd oci://ghcr.io/runtimeconditions/charts/runtime-conditions-crd
+  ```
+
+  `helm upgrade` from an older chart does not add the `Fulfillment` CRD; see [Fulfillments](docs/fulfillments.md) for the command that does.
+
+- The identity Backstage uses for each cluster may `get` and `list` `runtimeconditionsprofiles` and `fulfillments` in the `runtimeconditions.io` group in all namespaces, through a ClusterRoleBinding. The chart's `runtimeconditions-fulfillment-viewer-role` ClusterRole covers Fulfillments; see [Fulfillments](docs/fulfillments.md#permissions).
+
+Profiles and Fulfillments are listed from every configured cluster through the Kubernetes plugin's proxy API. No per-entity Kubernetes annotation, `kubernetes.customResources` config, or backend plugin is needed.
+
+Install:
 
 ```
-yarn --cwd packages/app add @runtimeconditions/plugin-runtime-conditions
+yarn --cwd packages/app add @runtimeconditions/backstage-plugin
 ```
 
 Then in `packages/app/src/components/catalog/EntityPage.tsx`:
@@ -34,7 +47,7 @@ Then in `packages/app/src/components/catalog/EntityPage.tsx`:
 import {
   EntityRuntimeConditionsContent,
   isRuntimeConditionsAvailable,
-} from '@runtimeconditions/plugin-runtime-conditions';
+} from '@runtimeconditions/backstage-plugin';
 
 <EntityLayout.Route
   path="/runtime-conditions"
@@ -45,24 +58,13 @@ import {
 </EntityLayout.Route>
 ```
 
-Backend, only if adapters will report fulfillments:
-
-```
-yarn --cwd packages/backend add @runtimeconditions/plugin-runtime-conditions-backend
-```
-
-```ts
-backend.add(import('@runtimeconditions/plugin-runtime-conditions-backend'));
-```
-
 Open any Component with a `backstage.io/source-location` annotation. A "Runtime Conditions" tab appears.
 
 ## Documentation
 
 - [Usage: critical-path workflows](docs/usage.md)
 - [Architecture and API reference](docs/architecture.md)
-- [Fulfillment API for adapters](docs/fulfillment-api.md)
-- [OpenAPI spec](docs/fulfillment-api.md#openapi-spec): generated from the backend routes and attached to every GitHub release
+- [Fulfillments (for adapters)](docs/fulfillments.md)
 - [Releases](docs/releases.md)
 
 ## Ecosystem
@@ -71,7 +73,8 @@ Part of the Runtime Conditions org, https://github.com/runtimeconditions:
 
 - [spec](https://github.com/runtimeconditions/spec): the Runtime Conditions specification
 - [extensions](https://github.com/runtimeconditions/extensions): first-party extension definitions; profile extension URLs link here
-- [rc-demos](https://github.com/runtimeconditions/rc-demos): demos, including the `cilium-policy/adapter` fulfillment adapter
+- [runtime-conditions-crd](https://github.com/runtimeconditions/runtime-conditions-crd): the `RuntimeConditionsProfile` and `Fulfillment` CRDs and their Helm chart
+- [rc-demos](https://github.com/runtimeconditions/rc-demos): demos, including the `cilium-policy` adapter fixture
 - [rc-cli](https://github.com/runtimeconditions/rc-cli): CLI that generates and validates profiles
 - [go-rc-profiler](https://github.com/runtimeconditions/go-rc-profiler), [java-rc-profiler](https://github.com/runtimeconditions/java-rc-profiler), [python-rc-profiler](https://github.com/runtimeconditions/python-rc-profiler): language profilers
 - https://runtimeconditions.github.io: public reader guide
