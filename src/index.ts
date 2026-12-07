@@ -5,4 +5,5 @@ export {
 } from './plugin';
 
 export * from './profiles';
+export * from './fulfillments';
 export * from './form';

@@ -1,6 +1,6 @@
 import { useEntity } from '@backstage/plugin-catalog-react';
-import { discoveryApiRef, fetchApiRef, useApi, useApiHolder } from '@backstage/core-plugin-api';
-import { kubernetesApiRef } from '@backstage/plugin-kubernetes-react';
+import { useApiHolder } from '@backstage/core-plugin-api';
+import { KubernetesApi, kubernetesApiRef } from '@backstage/plugin-kubernetes-react';
 import { parseEntityRef } from '@backstage/catalog-model';
 import useAsync from 'react-use/esm/useAsync';
 import {
@@ -11,7 +11,7 @@ import {
   ResponseErrorPanel,
 } from '@backstage/core-components';
 import { deploymentsForEntity, fetchAllProfiles, RuntimeConditionsProfile } from '../profiles';
-import { fetchFulfillments, FulfillmentRecord } from '../fulfillments';
+import { fetchFulfillments, Fulfillment } from '../fulfillments';
 
 interface ConditionRow {
   name?: string;
@@ -19,7 +19,7 @@ interface ConditionRow {
   interfaceType: string;
   optional: string;
   fulfillmentCount: string;
-  fulfillments: FulfillmentRecord[];
+  fulfillments: Fulfillment[];
 }
 
 interface ResourceRow {
@@ -51,29 +51,41 @@ function kubernetesEntityLink(componentRef?: string): string | undefined {
 }
 
 const ProfileCard = ({
+  kubernetesApi,
   cluster,
   profile,
 }: {
+  kubernetesApi: KubernetesApi;
   cluster: string;
   profile: RuntimeConditionsProfile;
 }) => {
-  const discoveryApi = useApi(discoveryApiRef);
-  const fetchApi = useApi(fetchApiRef);
-  const { value: fulfillments } = useAsync(
-    () => fetchFulfillments(discoveryApi, fetchApi, profile.metadata.name),
-    [profile.metadata.name],
+  const { value, loading, error } = useAsync(
+    () => fetchFulfillments(kubernetesApi, cluster, profile),
+    [kubernetesApi, cluster, profile.metadata.namespace, profile.metadata.name],
   );
+  const problem = error
+    ? `Could not list Fulfillments in ${cluster}: ${error.message}`
+    : value?.problem;
+  const fulfillments = value?.fulfillments ?? [];
 
   const data: ConditionRow[] = profile.conditions.map(condition => {
-    const conditionFulfillments = fulfillments?.filter(f => f.condition === condition.name) ?? [];
-    const environmentCount = new Set(conditionFulfillments.map(f => f.environment)).size;
+    // Only a named Condition can be reported in a Fulfillment.
+    const conditionFulfillments = condition.name
+      ? fulfillments.filter(f => f.spec.condition === condition.name)
+      : [];
+    const environmentCount = new Set(conditionFulfillments.map(f => f.spec.environment)).size;
+    let fulfillmentCount = 'none';
+    if (loading) fulfillmentCount = '…';
+    else if (problem) fulfillmentCount = 'unknown';
+    else if (environmentCount > 0) {
+      fulfillmentCount = `${environmentCount} environment${environmentCount === 1 ? '' : 's'}`;
+    }
     return {
       name: condition.name,
       kind: condition.kind,
       interfaceType: condition.interface.type,
       optional: condition.optional ? 'yes' : 'no',
-      fulfillmentCount:
-        environmentCount === 0 ? 'none' : `${environmentCount} environment${environmentCount === 1 ? '' : 's'}`,
+      fulfillmentCount,
       fulfillments: conditionFulfillments,
     };
   });
@@ -105,8 +117,8 @@ const ProfileCard = ({
         data={data}
         detailPanel={({ rowData: { fulfillments: rowFulfillments } }: { rowData: ConditionRow }) => {
           const resourceRows: ResourceRow[] = rowFulfillments.flatMap(f =>
-            f.resources.map(r => ({
-              environment: f.environment,
+            (f.spec.resources ?? []).map(r => ({
+              environment: f.spec.environment,
               kind: r.kind,
               provider: r.provider,
               reference: r.reference,
@@ -115,7 +127,13 @@ const ProfileCard = ({
             })),
           );
           if (resourceRows.length === 0) {
-            return <p style={{ margin: 16 }}>No fulfillments reported for this condition.</p>;
+            return (
+              <p style={{ margin: 16 }}>
+                {loading
+                  ? 'Loading fulfillments…'
+                  : problem ?? 'No fulfillments reported for this condition.'}
+              </p>
+            );
           }
           return (
             <div style={{ margin: 16 }}>
@@ -143,6 +161,7 @@ const ProfileCard = ({
           );
         }}
       />
+      {problem && <p>{problem}</p>}
     </InfoCard>
   );
 };
@@ -160,7 +179,7 @@ export const RuntimeConditionsContent = () => {
 
   const deployments = deploymentsForEntity(value ?? [], entity);
 
-  if (deployments.length === 0) {
+  if (!kubernetesApi || deployments.length === 0) {
     return (
       <InfoCard title="Runtime Conditions">
         No RuntimeConditionsProfile found for this component.
@@ -171,7 +190,12 @@ export const RuntimeConditionsContent = () => {
   return (
     <>
       {deployments.map(({ cluster, profile }) => (
-        <ProfileCard key={cluster} cluster={cluster} profile={profile} />
+        <ProfileCard
+          key={`${cluster}/${profile.metadata.namespace}/${profile.metadata.name}`}
+          kubernetesApi={kubernetesApi}
+          cluster={cluster}
+          profile={profile}
+        />
       ))}
     </>
   );
