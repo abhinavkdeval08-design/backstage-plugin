@@ -1,9 +1,11 @@
 /**
  * Turns submitted form values into a Runtime Conditions Profile, and serializes it to YAML.
+ * It is the inverse of `extractConditionForms`: the forms describe the fields, and this module
+ * checks the values against them and builds the Profile.
+ *
  * Values are checked against what the form descriptors carry (types, required, enums, const,
  * minimum/maximum/pattern, and the if/then rules). Keywords the descriptors do not carry, such
- * as minLength, minItems, format and `else`, are not enforced. It is the inverse of `extractConditionForms`: the forms describe the fields, and
- * this module checks the values against them and builds the Profile.
+ * as minLength, minItems, format and `else`, are not enforced.
  *
  * Like the rest of `src/form`, it does not depend on Backstage or React, so a CLI or the
  * runtimeconditions.io playground can reuse it.
