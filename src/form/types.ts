@@ -109,6 +109,11 @@ export interface FormFieldDescriptor {
 }
 
 export interface ConditionalRule {
+  /**
+   * What `if` and `then` are written against: the whole Condition (`condition`, the default) or
+   * only its `interface` object (`interface`, for rules declared inside the `interface` schema).
+   */
+  scope?: 'condition' | 'interface';
   if?: JSONSchema7;
   then?: JSONSchema7;
 }

@@ -186,28 +186,29 @@ function collectStaticRequiredFields(
 function extractConditionalRules(schema: JSONSchema7): ConditionalRule[] {
   const rules: ConditionalRule[] = [];
 
+  // Rules on the root schema are written against the whole Condition.
   if (isSchemaObject(schema.if) && isSchemaObject(schema.then)) {
-    rules.push({ if: schema.if, then: schema.then });
+    rules.push({ scope: 'condition', if: schema.if, then: schema.then });
   }
 
   if (Array.isArray(schema.allOf)) {
     for (const sub of schema.allOf) {
       if (isSchemaObject(sub) && isSchemaObject(sub.if) && isSchemaObject(sub.then)) {
-        rules.push({ if: sub.if, then: sub.then });
+        rules.push({ scope: 'condition', if: sub.if, then: sub.then });
       }
     }
   }
 
-  // Also check interface-level if/then if present
+  // Rules inside the `interface` schema are written against the `interface` object only.
   const iface = schema.properties?.interface;
   if (isSchemaObject(iface)) {
     if (isSchemaObject(iface.if) && isSchemaObject(iface.then)) {
-      rules.push({ if: iface.if, then: iface.then });
+      rules.push({ scope: 'interface', if: iface.if, then: iface.then });
     }
     if (Array.isArray(iface.allOf)) {
       for (const sub of iface.allOf) {
         if (isSchemaObject(sub) && isSchemaObject(sub.if) && isSchemaObject(sub.then)) {
-          rules.push({ if: sub.if, then: sub.then });
+          rules.push({ scope: 'interface', if: sub.if, then: sub.then });
         }
       }
     }
