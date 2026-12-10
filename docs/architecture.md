@@ -59,9 +59,25 @@ Browser ──▶ frontend plugin ──▶ Kubernetes plugin proxy (once per co
 - Expanding a condition row shows a table of every resource in those fulfillments: Environment, Kind, Provider, Reference (linked as above), Automation.
 - When the fulfillments could not be read, the card shows why under the table.
 
+### Extension catalog loader
+
+- Files: `src/loader/`. Like `src/form`, it does not depend on Backstage or React.
+- An admin lists catalogs in `app-config.yaml`; `readCatalogUrls` reads them and fails at startup on a URL that cannot work:
+
+  ```yaml
+  runtimeConditions:
+    catalogs:
+      - url: https://github.com/runtimeconditions/extensions/tree/main/catalog
+  ```
+
+- `ExtensionCatalog.fromUrl(url)` lists the releases in a GitHub directory with one call to the Git trees API (unauthenticated requests are limited by GitHub to 60 an hour per address). It recognises `<namespace>/<name>/releases/<version>/runtimeconditions.extension.yaml` and the older `<namespace>/<name>/<name>-<version>.yaml`, and ignores everything else.
+- `load(entry)` downloads and validates one definition. `loadById(id)` takes it from the catalog when the catalog has that release, and otherwise downloads the ID itself (the HTTPS lookup the release contract describes). It throws when the file found carries a different `metadata.id`.
+- `resolve(entryOrId)` loads an extension with its transitive `spec.dependencies` and returns `{ extension, registry }`, which go straight into `extractConditionForms(extension, registry)`.
+- The browser calls `api.github.com` and `raw.githubusercontent.com` directly, so the Backstage `connect-src` content security policy has to allow both.
+
 ## Frontend exports (`src/index.ts`)
 
 - `runtimeConditionsPlugin`: the plugin object created with `createPlugin`. Id: `runtime-conditions`. It registers one route, `entityContent`, which is the mount point for the entity tab.
 - `EntityRuntimeConditionsContent`: the routable extension rendered inside the tab. Fetches profiles and fulfillments via the Kubernetes API, correlates them to the current entity, and renders one card per matching profile and cluster.
 - `isRuntimeConditionsAvailable(entity)`: route guard for `EntityLayout.Route`. Returns true when the entity has a `backstage.io/source-location` annotation.
-- The profile and fulfillment types and helpers in `src/profiles.ts` and `src/fulfillments.ts`, and the form helpers in `src/form`.
+- The profile and fulfillment types and helpers in `src/profiles.ts` and `src/fulfillments.ts`, the form helpers in `src/form`, and the catalog loader in `src/loader`.
