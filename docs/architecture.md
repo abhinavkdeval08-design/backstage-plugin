@@ -75,6 +75,16 @@ Browser ──▶ frontend plugin ──▶ Kubernetes plugin proxy (once per co
 - `resolve(entryOrId)` loads an extension with its transitive `spec.dependencies` and returns `{ extension, registry }`, which go straight into `extractConditionForms(extension, registry)`.
 - The browser calls `api.github.com` and `raw.githubusercontent.com` directly, so the Backstage `connect-src` content security policy has to allow both.
 
+### Profile form
+
+- Files: `src/components/ProfileForm.tsx` and `ProfileFormFields.tsx`. The tab shows **Create profile** when `runtimeConditions.catalogs` lists a catalog and the Component has a source location.
+- Extensions and their versions come from the catalog loader. The newest version is selected first.
+- `extractConditionForms` describes the fields. Free-form objects and recursive schemas are typed in as YAML.
+- One profile can hold several conditions, from several extensions. `src/form/draft.ts` rejects two versions of one extension, and two extensions that define the same interface type for a kind.
+- On **Generate YAML**, `buildProfile` checks the values, then `validateAgainstExtensions` checks the profile against the extension schemas. YAML is shown only when both pass.
+- `workload.uri` is the Component's source location, so the profile correlates to the Component once it is in a cluster.
+- The form does not save profiles and does not load existing ones. The user downloads the YAML.
+
 ## Frontend exports (`src/index.ts`)
 
 - `runtimeConditionsPlugin`: the plugin object created with `createPlugin`. Id: `runtime-conditions`. It registers one route, `entityContent`, which is the mount point for the entity tab.

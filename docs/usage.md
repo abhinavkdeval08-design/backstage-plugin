@@ -36,6 +36,22 @@ Apply it per cluster: `kubectl apply -f profile.yaml -n default --context <clust
 `metadata.annotations.backstage.io/source-location: url:https://github.com/my-org/request-coordinator`.
 The plugin strips `url:` and compares to `workload.uri` exactly.
 
+### Or build it with the form
+
+1. An admin lists at least one catalog in `app-config.yaml`:
+
+   ```yaml
+   runtimeConditions:
+     catalogs:
+       - url: https://github.com/runtimeconditions/extensions/tree/main/catalog
+   ```
+
+   The Backstage `connect-src` content security policy has to allow `https://api.github.com` and `https://raw.githubusercontent.com`.
+
+2. Open the Component, then the **Runtime Conditions** tab, and click **Create profile**.
+3. Pick an extension and version, add one or more conditions, and fill in their fields.
+4. Click **Generate YAML** and download the file. The form does not save it; apply or commit it yourself.
+
 ## 2. See the deployment on the Component page
 
 Open the Component in Backstage, then the **Runtime Conditions** tab. You get one card per matching profile in each cluster. Each card shows:

@@ -1,7 +1,8 @@
 import { useEntity } from '@backstage/plugin-catalog-react';
-import { useApiHolder } from '@backstage/core-plugin-api';
+import { configApiRef, useApi, useApiHolder } from '@backstage/core-plugin-api';
 import { KubernetesApi, kubernetesApiRef } from '@backstage/plugin-kubernetes-react';
-import { parseEntityRef } from '@backstage/catalog-model';
+import { Entity, parseEntityRef } from '@backstage/catalog-model';
+import { useState } from 'react';
 import useAsync from 'react-use/esm/useAsync';
 import {
   InfoCard,
@@ -10,7 +11,15 @@ import {
   Progress,
   ResponseErrorPanel,
 } from '@backstage/core-components';
-import { deploymentsForEntity, fetchAllProfiles, RuntimeConditionsProfile } from '../profiles';
+import {
+  deploymentsForEntity,
+  entitySourceLocationUrl,
+  fetchAllProfiles,
+  RuntimeConditionsProfile,
+} from '../profiles';
+import { readCatalogUrls } from '../loader/config';
+import { controlStyle } from './ProfileFormFields';
+import { ProfileForm } from './ProfileForm';
 import { fetchFulfillments, RuntimeConditionsFulfillment } from '../fulfillments';
 
 interface ConditionRow {
@@ -166,6 +175,45 @@ const ProfileCard = ({
   );
 };
 
+/** The way into the profile form. Shows nothing until an admin configures a catalog. */
+const CreateProfile = ({ entity }: { entity: Entity }) => {
+  const config = useApi(configApiRef);
+  const [open, setOpen] = useState(false);
+  const workloadUri = entitySourceLocationUrl(entity);
+
+  let catalogUrls: string[];
+  try {
+    catalogUrls = readCatalogUrls(config);
+  } catch (error) {
+    return <ResponseErrorPanel error={error as Error} />;
+  }
+  if (!workloadUri || catalogUrls.length === 0) return null;
+
+  if (!open) {
+    return (
+      <p>
+        <button type="button" style={controlStyle} onClick={() => setOpen(true)}>
+          Create profile
+        </button>
+      </p>
+    );
+  }
+  return (
+    <InfoCard title="New Runtime Conditions profile">
+      <ProfileForm
+        catalogUrls={catalogUrls}
+        workloadUri={workloadUri}
+        defaultName={entity.metadata.name.toLowerCase().replace(/[^a-z0-9-]+/g, '-')}
+      />
+      <p>
+        <button type="button" style={controlStyle} onClick={() => setOpen(false)}>
+          Discard and close
+        </button>
+      </p>
+    </InfoCard>
+  );
+};
+
 export const RuntimeConditionsContent = () => {
   const { entity } = useEntity();
   const kubernetesApi = useApiHolder().get(kubernetesApiRef);
@@ -175,20 +223,32 @@ export const RuntimeConditionsContent = () => {
   );
 
   if (loading) return <Progress />;
-  if (error) return <ResponseErrorPanel error={error} />;
+  if (error) {
+    // A profile can still be written when the clusters cannot be read.
+    return (
+      <>
+        <CreateProfile entity={entity} />
+        <ResponseErrorPanel error={error} />
+      </>
+    );
+  }
 
   const deployments = deploymentsForEntity(value ?? [], entity);
 
   if (!kubernetesApi || deployments.length === 0) {
     return (
-      <InfoCard title="Runtime Conditions">
-        No RuntimeConditionsProfile found for this component.
-      </InfoCard>
+      <>
+        <CreateProfile entity={entity} />
+        <InfoCard title="Runtime Conditions">
+          No RuntimeConditionsProfile found for this component.
+        </InfoCard>
+      </>
     );
   }
 
   return (
     <>
+      <CreateProfile entity={entity} />
       {deployments.map(({ cluster, profile }) => (
         <ProfileCard
           key={`${cluster}/${profile.metadata.namespace}/${profile.metadata.name}`}
